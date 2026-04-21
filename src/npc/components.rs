@@ -46,3 +46,8 @@ impl Default for MotorState {
 
 #[derive(Component, Default)]
 pub struct HeldObject(pub Option<Entity>);
+
+#[derive(Component, Default)]
+pub struct ArmTarget {
+    pub hand_target: Option<Vec3>, // world-space target for the hand (end of lower arm)
+}

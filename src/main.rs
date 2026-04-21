@@ -19,6 +19,7 @@ fn main() {
             ui::keyboard_harness::arrow_keys_drive_character,
             ui::keyboard_harness::left_click_sets_walk_intent,
             npc::motor::motor_system,
+            physics::arm_motor::arm_motor_system,
         ))
         .run();
 }
