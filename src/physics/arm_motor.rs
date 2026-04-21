@@ -30,10 +30,13 @@ pub fn arm_motor_system(
                 ArmSegment::Lower => lower_mid_target,
             };
             let delta = target - arm_tf.translation;
-            let max_v = 8.0;
-            let v = delta * 10.0;
-            let v = if v.length() > max_v { v.normalize() * max_v } else { v };
-            vel.linvel = v;
+            let max_v = 3.0;
+            let mut desired = delta * 4.0;
+            if desired.length() > max_v {
+                desired = desired.normalize() * max_v;
+            }
+            // Low-pass filter to absorb controller jumpiness; keeps joints from fighting it.
+            vel.linvel = vel.linvel.lerp(desired, 0.25);
         }
     }
 }

@@ -119,7 +119,7 @@ fn spawn_arm_segment(
         Transform::from_translation(position),
         RigidBody::Dynamic,
         Collider::cylinder(half_len, ARM_RADIUS),
-        Damping { linear_damping: 0.5, angular_damping: 2.0 },
+        Damping { linear_damping: 0.5, angular_damping: 8.0 },
         Velocity::default(),
         groups,
         ArmLink { owner, side, segment },
