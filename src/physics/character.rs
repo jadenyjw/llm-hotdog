@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 
 use crate::npc::components::{
-    ArmLink, ArmSegment, ArmSide, ArmTarget, Character, HeldObject, Intent, MotorState,
+    ArmLink, ArmSegment, ArmSide, ArmTarget, Character, GrabRig, HeldObject, Intent, MotorState,
 };
 
 pub const CAPSULE_HALF_HEIGHT: f32 = 0.6;
@@ -85,6 +85,10 @@ pub fn spawn_character(
     // Elbows: revolute joints attaching lower arm to upper arm.
     attach_elbow(commands, left_upper, left_lower);
     attach_elbow(commands, right_upper, right_lower);
+
+    commands.entity(body).insert(GrabRig {
+        right_lower_arm: Some(right_lower),
+    });
 
     CharacterEntities { body, left_upper, left_lower, right_upper, right_lower }
 }

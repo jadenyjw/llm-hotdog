@@ -51,3 +51,8 @@ pub struct HeldObject(pub Option<Entity>);
 pub struct ArmTarget {
     pub hand_target: Option<Vec3>, // world-space target for the hand (end of lower arm)
 }
+
+#[derive(Component, Default)]
+pub struct GrabRig {
+    pub right_lower_arm: Option<Entity>,
+}

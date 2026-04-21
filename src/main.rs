@@ -18,6 +18,8 @@ fn main() {
             ui::camera::orbit_camera_system,
             ui::keyboard_harness::arrow_keys_drive_character,
             ui::keyboard_harness::left_click_sets_walk_intent,
+            ui::keyboard_harness::right_click_sets_grab_intent,
+            ui::keyboard_harness::q_issues_drop,
             npc::motor::motor_system,
             physics::arm_motor::arm_motor_system,
         ))
@@ -44,6 +46,14 @@ fn spawn_world(
             ..default()
         },
         Transform::from_xyz(5.0, 10.0, 5.0).looking_at(Vec3::ZERO, Vec3::Y),
+    ));
+
+    commands.spawn((
+        Mesh3d(meshes.add(Cuboid::new(0.3, 0.3, 0.3))),
+        MeshMaterial3d(materials.add(Color::srgb(0.2, 0.4, 0.9))),
+        Transform::from_xyz(2.0, 0.5, 0.0),
+        RigidBody::Dynamic,
+        Collider::cuboid(0.15, 0.15, 0.15),
     ));
 }
 

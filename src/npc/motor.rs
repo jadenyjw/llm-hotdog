@@ -1,34 +1,34 @@
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 
-use crate::npc::components::{Character, HeldObject, Intent, MotorState};
+use crate::npc::components::{ArmTarget, Character, GrabRig, HeldObject, Intent, MotorState};
 use crate::npc::motor_fsm::{transition, FsmInput, FsmIntent};
 use crate::npc::steering::seek;
 
-/// Distance below which a WalkTo intent counts as arrived.
 const ARRIVAL_EPSILON: f32 = 0.15;
-/// Braking radius for arrival slowdown.
 const BRAKE_RADIUS: f32 = 1.0;
+/// Maximum planar distance at which a grab is allowed to proceed into Gripping.
+const REACH_RANGE: f32 = 0.9;
 
 pub fn motor_system(
-    mut q: Query<(
+    rapier: ReadRapierContext,
+    transforms: Query<&Transform>,
+    mut chars: Query<(
+        Entity,
         &Character,
         &Intent,
         &mut MotorState,
         &Transform,
         &mut Velocity,
-        &HeldObject,
+        &mut ArmTarget,
+        &mut HeldObject,
+        &GrabRig,
     )>,
+    mut commands: Commands,
 ) {
-    for (ch, intent, mut state, tf, mut vel, _held) in q.iter_mut() {
-        let (arrived, walk_target) = match intent {
-            Intent::WalkTo { target, stop_within } => {
-                let flat = Vec3::new(target.x - tf.translation.x, 0.0, target.z - tf.translation.z);
-                (flat.length() < (stop_within + ARRIVAL_EPSILON), Some(*target))
-            }
-            _ => (false, None),
-        };
+    let Ok(ctx) = rapier.single() else { return; };
 
+    for (_entity, ch, intent, mut state, tf, mut vel, mut arm_target, mut held, rig) in chars.iter_mut() {
         let fsm_intent = match intent {
             Intent::Idle => FsmIntent::Idle,
             Intent::WalkTo { .. } => FsmIntent::WalkTo,
@@ -36,23 +36,92 @@ pub fn motor_system(
             Intent::Drop => FsmIntent::Drop,
         };
 
+        let arrived = match intent {
+            Intent::WalkTo { target, stop_within } => {
+                let flat = Vec3::new(target.x - tf.translation.x, 0.0, target.z - tf.translation.z);
+                flat.length() < (stop_within + ARRIVAL_EPSILON)
+            }
+            _ => false,
+        };
+
+        let target_entity = match intent {
+            Intent::Grab { target } => Some(*target),
+            _ => None,
+        };
+
+        let (in_reach, contact) = if let Some(te) = target_entity {
+            if let Ok(te_tf) = transforms.get(te) {
+                let planar = Vec3::new(
+                    te_tf.translation.x - tf.translation.x,
+                    0.0,
+                    te_tf.translation.z - tf.translation.z,
+                );
+                let in_reach = planar.length() < REACH_RANGE;
+                let contact = if let Some(hand) = rig.right_lower_arm {
+                    ctx.contact_pair(hand, te).is_some()
+                } else { false };
+                (in_reach, contact)
+            } else { (false, false) }
+        } else { (false, false) };
+
+        let prev = *state;
         let next = transition(*state, &FsmInput {
             intent: fsm_intent,
             arrived,
-            in_reach: false,
-            contact: false,
+            in_reach,
+            contact,
         });
         *state = next;
 
-        if matches!(*state, MotorState::Walking) {
-            if let Some(target) = walk_target {
-                let desired = seek(tf.translation, target, ch.max_speed, BRAKE_RADIUS);
-                vel.linvel.x = desired.x;
-                vel.linvel.z = desired.z;
+        match *state {
+            MotorState::Walking => {
+                let walk_target = match intent {
+                    Intent::WalkTo { target, .. } => Some(*target),
+                    Intent::Grab { target } => transforms.get(*target).ok().map(|t| t.translation),
+                    _ => None,
+                };
+                if let Some(t) = walk_target {
+                    let desired = seek(tf.translation, t, ch.max_speed, BRAKE_RADIUS);
+                    vel.linvel.x = desired.x;
+                    vel.linvel.z = desired.z;
+                }
+                arm_target.hand_target = None;
             }
-        } else if matches!(*state, MotorState::Idle) {
-            vel.linvel.x *= 0.5;
-            vel.linvel.z *= 0.5;
+            MotorState::Reaching => {
+                vel.linvel.x *= 0.3;
+                vel.linvel.z *= 0.3;
+                if let Some(te) = target_entity {
+                    if let Ok(te_tf) = transforms.get(te) {
+                        arm_target.hand_target = Some(te_tf.translation);
+                    }
+                }
+            }
+            MotorState::Gripping => {
+                if prev != MotorState::Gripping {
+                    if let (Some(hand), Some(te)) = (rig.right_lower_arm, target_entity) {
+                        let joint = FixedJointBuilder::new();
+                        commands.entity(te).insert(ImpulseJoint::new(hand, joint));
+                        held.0 = Some(te);
+                    }
+                }
+            }
+            MotorState::Holding => {
+                if let Some(held_e) = held.0 {
+                    if let Ok(t) = transforms.get(held_e) {
+                        arm_target.hand_target = Some(t.translation);
+                    }
+                }
+            }
+            MotorState::Idle => {
+                vel.linvel.x *= 0.5;
+                vel.linvel.z *= 0.5;
+                arm_target.hand_target = None;
+                if prev == MotorState::Holding {
+                    if let Some(held_e) = held.0.take() {
+                        commands.entity(held_e).remove::<ImpulseJoint>();
+                    }
+                }
+            }
         }
     }
 }
