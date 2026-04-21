@@ -40,6 +40,7 @@ fn main() {
             scene::hand_authored::spawn_test_scene,
             init_provider,
             attach_brain_if_autonomous,
+            ui::debug_overlay::spawn_overlay,
         ))
         .add_systems(Update, (
             ui::camera::orbit_camera_system,
@@ -51,6 +52,7 @@ fn main() {
             physics::arm_motor::arm_motor_system,
             brain_schedule_system,
             brain_poll_system,
+            ui::debug_overlay::update_overlay,
         ))
         .run();
 }
