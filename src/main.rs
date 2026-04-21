@@ -17,6 +17,7 @@ fn main() {
         .add_systems(Update, (
             ui::camera::orbit_camera_system,
             ui::keyboard_harness::arrow_keys_drive_character,
+            ui::keyboard_harness::left_click_sets_walk_intent,
             npc::motor::motor_system,
         ))
         .run();
