@@ -56,3 +56,12 @@ pub struct ArmTarget {
 pub struct GrabRig {
     pub right_lower_arm: Option<Entity>,
 }
+
+/// Human-readable identifier used in prompts and action targets.
+/// Must be unique in the scene; no spaces (underscore_snake_case).
+#[derive(Component, Clone, Debug)]
+pub struct Named(pub String);
+
+impl Named {
+    pub fn new(name: impl Into<String>) -> Self { Self(name.into()) }
+}
