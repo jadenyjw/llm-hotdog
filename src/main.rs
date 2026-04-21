@@ -1,7 +1,11 @@
+use std::time::Duration;
+
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 use clap::Parser;
 use npc_sandbox::{cli::{AppConfig, Cli}, llm::ollama::OllamaProvider, npc, physics, scene, ui};
+use npc_sandbox::npc::brain::{brain_poll_system, brain_schedule_system, default_stagger, init_provider};
+use npc_sandbox::npc::components::{Brain, Character, Goal};
 
 fn main() {
     let cli = Cli::parse();
@@ -34,6 +38,8 @@ fn main() {
             spawn_world,
             spawn_alice,
             scene::hand_authored::spawn_test_scene,
+            init_provider,
+            attach_brain_if_autonomous,
         ))
         .add_systems(Update, (
             ui::camera::orbit_camera_system,
@@ -43,6 +49,8 @@ fn main() {
             ui::keyboard_harness::q_issues_drop,
             npc::motor::motor_system,
             physics::arm_motor::arm_motor_system,
+            brain_schedule_system,
+            brain_poll_system,
         ))
         .run();
 }
@@ -84,4 +92,21 @@ fn spawn_alice(
         Color::srgb(0.8, 0.4, 0.2),
         Vec3::new(0.0, 1.0, 0.0),
     );
+}
+
+fn attach_brain_if_autonomous(
+    config: Res<AppConfig>,
+    mut commands: Commands,
+    q: Query<Entity, With<Character>>,
+) {
+    if !config.autonomous { return; }
+    for (i, e) in q.iter().enumerate() {
+        commands.entity(e).insert((
+            Brain::new(
+                Duration::from_secs_f32(config.think_interval_secs),
+                default_stagger(i),
+            ),
+            Goal("explore the room and move blocks around".to_string()),
+        ));
+    }
 }
