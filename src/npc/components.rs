@@ -149,16 +149,12 @@ impl EventBuffer {
 /// Strategic brain: tracks when to next invoke the LLM.
 #[derive(Component, Debug)]
 pub struct Brain {
-    /// Time remaining until the next scheduled LLM tick.
     pub time_to_next_tick: Duration,
-    /// The interval between ticks (taken from AppConfig at spawn time).
     pub tick_interval: Duration,
-    /// True when an LLM call is currently in flight — prevents double-dispatch.
     pub pending: bool,
-    /// Last action the LLM returned, for overlay display.
     pub last_action_summary: Option<String>,
-    /// Last perception prompt (trimmed), for overlay / debug.
     pub last_prompt_preview: Option<String>,
+    pub last_thinking: Option<String>,
 }
 
 impl Brain {
@@ -169,6 +165,7 @@ impl Brain {
             pending: false,
             last_action_summary: None,
             last_prompt_preview: None,
+            last_thinking: None,
         }
     }
 }
