@@ -1,11 +1,22 @@
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 use clap::Parser;
-use npc_sandbox::{cli::{AppConfig, Cli}, npc, physics, scene, ui};
+use npc_sandbox::{cli::{AppConfig, Cli}, llm::ollama::OllamaProvider, npc, physics, scene, ui};
 
 fn main() {
     let cli = Cli::parse();
     let config = AppConfig::from(cli);
+
+    if config.autonomous {
+        match OllamaProvider::check_reachable_blocking(&config.ollama_url) {
+            Ok(()) => eprintln!("[ollama] reachable at {}", config.ollama_url),
+            Err(e) => eprintln!(
+                "[ollama] WARNING: {}. Start Ollama with `ollama serve` \
+                 and pull the model with `ollama pull {}`. Autonomous NPCs will emit `wait` until reachable.",
+                e, config.model
+            ),
+        }
+    }
 
     App::new()
         .insert_resource(config)
