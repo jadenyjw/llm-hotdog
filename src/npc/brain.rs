@@ -39,7 +39,7 @@ pub fn brain_schedule_system(
     mut commands: Commands,
     named_q: Query<(Entity, &Named)>,
     mut brains: Query<
-        (Entity, &Named, &mut Brain, &Goal, &HeldObject, &EventBuffer, &MemoryBuffer),
+        (Entity, &Named, &mut Brain, &Goal, &HeldObject, &EventBuffer, &MemoryBuffer, &Intent),
         (With<Character>, Without<PendingLlmCall>),
     >,
 ) {
@@ -50,7 +50,7 @@ pub fn brain_schedule_system(
         named_q.iter().find(|(ent, _)| *ent == e).map(|(_, n)| n.0.clone())
     };
 
-    for (entity, self_name, mut brain, goal, held, events, memory) in brains.iter_mut() {
+    for (entity, self_name, mut brain, goal, held, events, memory, intent) in brains.iter_mut() {
         if brain.pending { continue; }
         brain.time_to_next_tick = brain.time_to_next_tick.saturating_sub(delta);
 
@@ -64,6 +64,12 @@ pub fn brain_schedule_system(
         }
 
         if !brain.time_to_next_tick.is_zero() { continue; }
+
+        // Serialize ticks behind the motor: if the previous action is still running
+        // (walking, turning, reaching, placing…), wait for Intent to return to Idle
+        // before firing the next LLM call. Timer stays at 0 so we fire the frame
+        // the motor clears Intent.
+        if !matches!(*intent, Intent::Idle) { continue; }
 
         let holding_name = held.0.and_then(name_of);
         let image = captured.jpeg.clone();

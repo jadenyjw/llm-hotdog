@@ -13,7 +13,7 @@ pub struct Cli {
     pub ollama_url: String,
 
     /// Model tag (must be pulled in Ollama).
-    #[arg(long, default_value = "gemma4:e4b")]
+    #[arg(long, default_value = "gemma4:26b")]
     pub model: String,
 
     /// Seconds between per-NPC LLM ticks (staggered starting offset = index * 0.5s).

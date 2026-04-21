@@ -78,3 +78,21 @@ fn arm_only_intents_keep_walking_until_done() {
     );
     assert_eq!(s, LocomotionState::Walking);
 }
+
+#[test]
+fn idle_intent_cancels_walking() {
+    let s = transition_locomotion(
+        LocomotionState::Walking,
+        &input(Intent::Idle, false, false, false),
+    );
+    assert_eq!(s, LocomotionState::Idle);
+}
+
+#[test]
+fn idle_intent_cancels_turning() {
+    let s = transition_locomotion(
+        LocomotionState::Turning,
+        &input(Intent::Idle, false, false, false),
+    );
+    assert_eq!(s, LocomotionState::Idle);
+}
