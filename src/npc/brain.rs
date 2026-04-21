@@ -4,14 +4,15 @@ use std::time::Duration;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
 use bevy_rapier3d::prelude::Velocity;
+use futures_lite::future;
 use serde_json::Value;
 
 use crate::cli::AppConfig;
 use crate::llm::ollama::OllamaProvider;
 use crate::llm::provider::{LlmError, LlmProvider};
-use crate::npc::actions::{npc_action_schema, NpcAction};
+use crate::npc::actions::{dispatch_action, npc_action_schema, NpcAction};
 use crate::npc::components::{
-    Brain, Character, EventBuffer, Goal, HeldObject, Named,
+    Brain, Character, EventBuffer, EventKind, Goal, HeldObject, Intent, Named,
 };
 use crate::npc::perception::{build_prompt, EntitySnapshot, NpcPerception};
 
@@ -123,4 +124,53 @@ pub fn event_text_for_action(a: &NpcAction) -> String {
 /// Public convenience for tests and external wiring.
 pub fn default_stagger(npc_index: usize) -> Duration {
     Duration::from_millis(500u64.saturating_mul(npc_index as u64))
+}
+
+/// Per-frame: poll pending LLM calls; on completion, dispatch action & append event.
+pub fn brain_poll_system(
+    mut commands: Commands,
+    named_q: Query<(Entity, &Named, &Transform)>,
+    mut chars: Query<(Entity, &mut Brain, &mut Intent, &mut EventBuffer, &mut PendingLlmCall), With<Character>>,
+) {
+    // Snapshot (entity, name) pairs for the dispatcher.
+    let name_pairs: Vec<(Entity, String)> = named_q
+        .iter()
+        .map(|(e, n, _)| (e, n.0.clone()))
+        .collect();
+    let position_pairs: Vec<(Entity, Transform)> = named_q
+        .iter()
+        .map(|(e, _, t)| (e, *t))
+        .collect();
+
+    for (entity, mut brain, mut intent, mut events, mut task) in chars.iter_mut() {
+        let Some(outcome) = future::block_on(future::poll_once(&mut task.0)) else { continue; };
+
+        brain.pending = false;
+        commands.entity(entity).remove::<PendingLlmCall>();
+
+        match outcome.result {
+            Ok(action) => {
+                // Borrow-safe adaptation: pass slices of &str refs.
+                let name_slice: Vec<(Entity, &str)> =
+                    name_pairs.iter().map(|(e, n)| (*e, n.as_str())).collect();
+                match dispatch_action(&action, &name_slice, &position_pairs, &mut intent) {
+                    Ok(summary) => {
+                        events.push(EventKind::ActionStarted(summary));
+                        brain.last_action_summary = Some(event_text_for_action(&action));
+                    }
+                    Err(reason) => {
+                        events.push(EventKind::ActionFailed(reason.clone()));
+                        brain.last_action_summary = Some(format!("failed: {}", reason));
+                        *intent = Intent::Idle;
+                    }
+                }
+            }
+            Err(e) => {
+                let reason = format!("llm error: {}", e);
+                events.push(EventKind::ActionFailed(reason.clone()));
+                brain.last_action_summary = Some(reason);
+                *intent = Intent::Idle;
+            }
+        }
+    }
 }
