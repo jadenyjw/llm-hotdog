@@ -88,11 +88,19 @@ pub fn motor_system(
                 arm_target.hand_target = None;
             }
             MotorState::Reaching => {
-                vel.linvel.x *= 0.3;
-                vel.linvel.z *= 0.3;
                 if let Some(te) = target_entity {
                     if let Ok(te_tf) = transforms.get(te) {
                         arm_target.hand_target = Some(te_tf.translation);
+                        if !in_reach {
+                            // Walk toward the target while "Reaching" until we're close enough.
+                            let desired = seek(tf.translation, te_tf.translation, ch.max_speed, BRAKE_RADIUS);
+                            vel.linvel.x = desired.x;
+                            vel.linvel.z = desired.z;
+                        } else {
+                            // Plant while the arm extends and contact settles.
+                            vel.linvel.x *= 0.3;
+                            vel.linvel.z *= 0.3;
+                        }
                     }
                 }
             }
