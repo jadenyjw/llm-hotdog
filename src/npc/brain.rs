@@ -1,0 +1,126 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use bevy::prelude::*;
+use bevy::tasks::{IoTaskPool, Task};
+use bevy_rapier3d::prelude::Velocity;
+use serde_json::Value;
+
+use crate::cli::AppConfig;
+use crate::llm::ollama::OllamaProvider;
+use crate::llm::provider::{LlmError, LlmProvider};
+use crate::npc::actions::{npc_action_schema, NpcAction};
+use crate::npc::components::{
+    Brain, Character, EventBuffer, Goal, HeldObject, Named,
+};
+use crate::npc::perception::{build_prompt, EntitySnapshot, NpcPerception};
+
+/// Component that holds an in-flight LLM task for an NPC.
+/// Inserted by `brain_schedule_system`, consumed by `brain_poll_system`.
+#[derive(Component)]
+pub struct PendingLlmCall(pub Task<LlmCallOutcome>);
+
+/// Outcome of a single LLM call, carried out of the async task.
+pub struct LlmCallOutcome {
+    pub prompt_preview: String,
+    pub result: Result<NpcAction, LlmError>,
+}
+
+/// Shared provider handle — cloned into async tasks.
+#[derive(Resource, Clone)]
+pub struct ProviderHandle(pub Arc<dyn LlmProvider>);
+
+/// Startup system: if autonomous mode is on, instantiate the Ollama provider as a resource.
+pub fn init_provider(mut commands: Commands, config: Res<AppConfig>) {
+    if !config.autonomous { return; }
+    let provider = OllamaProvider::new(config.ollama_url.clone(), config.model.clone());
+    commands.insert_resource(ProviderHandle(Arc::new(provider)));
+}
+
+/// Per-frame: tick down Brain timers; when one fires and nothing is pending,
+/// build the perception prompt, snapshot the world, and spawn an LLM task.
+pub fn brain_schedule_system(
+    time: Res<Time>,
+    provider: Option<Res<ProviderHandle>>,
+    mut commands: Commands,
+    named_q: Query<(Entity, &Named, &Transform, Option<&Velocity>)>,
+    mut brains: Query<
+        (Entity, &Named, &mut Brain, &Transform, &Goal, &HeldObject, &EventBuffer),
+        (With<Character>, Without<PendingLlmCall>),
+    >,
+) {
+    let Some(provider) = provider else { return; };
+    let delta = time.delta();
+
+    // Snapshot all named entities once (cheap — ~10 entities) and share across all NPCs.
+    let snapshots: Vec<EntitySnapshot> = named_q
+        .iter()
+        .map(|(_, name, tf, vel)| EntitySnapshot {
+            name: name.0.clone(),
+            position: tf.translation,
+            velocity: vel.map(|v| v.linvel).unwrap_or(Vec3::ZERO),
+            goal_tagged: false, // Phase 2: no goal tagging; see Phase 3 goal_zones
+        })
+        .collect();
+
+    // Pair entity → held-name for perception self-state.
+    let name_of = |e: Entity| -> Option<String> {
+        named_q.iter().find(|(ent, _, _, _)| *ent == e).map(|(_, n, _, _)| n.0.clone())
+    };
+
+    for (entity, self_name, mut brain, tf, goal, held, events) in brains.iter_mut() {
+        if brain.pending { continue; }
+        brain.time_to_next_tick = brain.time_to_next_tick.saturating_sub(delta);
+        if !brain.time_to_next_tick.is_zero() { continue; }
+
+        // Build perception.
+        let holding_name = held.0.and_then(name_of);
+        let perception = NpcPerception {
+            name: &self_name.0,
+            personality: "You are curious and methodical.",
+            goal: &goal.0,
+            position: tf.translation,
+            is_holding: holding_name.as_deref(),
+            events,
+            entities: &snapshots,
+        };
+        let prompt = build_prompt(&perception);
+        brain.last_prompt_preview = Some(prompt.lines().take(3).collect::<Vec<_>>().join(" | "));
+
+        // Spawn async task.
+        let provider_arc = provider.0.clone();
+        let schema = npc_action_schema();
+        let prompt_owned = prompt.clone();
+        let system_prompt = "You control an NPC in a physics sandbox. Choose one action per turn.".to_string();
+        let preview = prompt_owned.clone();
+
+        let task = IoTaskPool::get().spawn(async move {
+            let result = provider_arc.chat(&system_prompt, &prompt_owned, &schema).await;
+            let action_result: Result<NpcAction, LlmError> = result.and_then(|v: Value| {
+                serde_json::from_value::<NpcAction>(v)
+                    .map_err(|e| LlmError::InvalidResponse(e.to_string()))
+            });
+            LlmCallOutcome { prompt_preview: preview, result: action_result }
+        });
+
+        commands.entity(entity).insert(PendingLlmCall(task));
+        brain.pending = true;
+        // Reset timer so even if polling is delayed, we don't stack tasks.
+        brain.time_to_next_tick = brain.tick_interval;
+    }
+}
+
+/// Helper used by the poll system in Task 14 — declared here so both systems see it.
+pub fn event_text_for_action(a: &NpcAction) -> String {
+    match a {
+        NpcAction::WalkTo { target } => format!("decided: walk to {}", target),
+        NpcAction::Grab { target }   => format!("decided: grab {}", target),
+        NpcAction::Drop              => "decided: drop".into(),
+        NpcAction::Wait              => "decided: wait".into(),
+    }
+}
+
+/// Public convenience for tests and external wiring.
+pub fn default_stagger(npc_index: usize) -> Duration {
+    Duration::from_millis(500u64.saturating_mul(npc_index as u64))
+}

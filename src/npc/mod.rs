@@ -1,4 +1,5 @@
 pub mod actions;
+pub mod brain;
 pub mod components;
 pub mod ik;
 pub mod motor;
