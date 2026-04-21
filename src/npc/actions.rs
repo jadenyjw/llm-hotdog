@@ -1,15 +1,7 @@
-use bevy::prelude::Entity;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::npc::components::Intent;
-
-// Retained through migration; removed in Task 20. Used by entity_lookup_test during the
-// transition period.
-#[allow(dead_code)]
-pub fn find_entity_by_name(pairs: &[(Entity, &str)], name: &str) -> Option<Entity> {
-    pairs.iter().find(|(_, n)| *n == name).map(|(e, _)| *e)
-}
 
 const MAX_WALK_METERS: f32 = 3.0;
 const MAX_TURN_DEGREES: f32 = 180.0;

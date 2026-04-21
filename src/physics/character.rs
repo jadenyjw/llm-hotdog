@@ -3,7 +3,7 @@ use bevy_rapier3d::prelude::*;
 
 use crate::npc::components::{
     ActionProgress, ArmLink, ArmSegment, ArmSide, ArmState, ArmTarget, Character, EventBuffer,
-    GrabRig, HeadPitch, HeldObject, Intent, LocomotionState, MotorState, Named,
+    GrabRig, HeadPitch, HeldObject, Intent, LocomotionState, Named,
 };
 
 pub const CAPSULE_HALF_HEIGHT: f32 = 0.6;
@@ -65,7 +65,6 @@ pub fn spawn_character(
             },
             Named::new(name),
             Intent::default(),
-            MotorState::default(),
             HeldObject::default(),
             ArmTarget::default(),
         ))

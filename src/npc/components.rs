@@ -40,19 +40,6 @@ pub enum Intent {
     RotateHeld { degrees: f32 },
 }
 
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MotorState {
-    Idle,
-    Walking,
-    Reaching,
-    Gripping,
-    Holding,
-}
-
-impl Default for MotorState {
-    fn default() -> Self { MotorState::Idle }
-}
-
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum LocomotionState {
     #[default]

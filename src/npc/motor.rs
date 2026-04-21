@@ -4,7 +4,7 @@ use bevy_rapier3d::prelude::*;
 use crate::npc::arm_fsm::{transition_arm, ArmInput};
 use crate::npc::components::{
     ActionProgress, ArmState, ArmTarget, Character, EventBuffer, EventKind, GrabRig, HeadPitch,
-    HeldObject, Intent, LocomotionState, MotorState, Named,
+    HeldObject, Intent, LocomotionState, Named,
 };
 use crate::npc::embodied_math::{head_forward, shoulder_world, turn_progress, walk_progress};
 use crate::npc::locomotion_fsm::{transition_locomotion, LocomotionInput};
@@ -27,7 +27,6 @@ pub fn motor_system(
         &mut LocomotionState,
         &mut ArmState,
         &mut ActionProgress,
-        &mut MotorState,
         &Transform,
         &mut Velocity,
         &mut ArmTarget,
@@ -41,7 +40,7 @@ pub fn motor_system(
     let dt = time.delta_secs();
 
     for (
-        _entity, ch, mut intent, mut loco_state, mut arm_state, mut progress, mut motor_state,
+        _entity, ch, mut intent, mut loco_state, mut arm_state, mut progress,
         tf, mut vel, mut arm_target, mut held, rig, mut events, head_pitch,
     ) in chars.iter_mut()
     {
@@ -127,13 +126,7 @@ pub fn motor_system(
         );
         *loco_state = loco_next;
 
-        // 4. Bridge to old MotorState for any leftover consumers during migration.
-        *motor_state = match loco_next {
-            LocomotionState::Walking => MotorState::Walking,
-            _ => MotorState::Idle,
-        };
-
-        // 5. Emit transition events.
+        // 4. Emit transition events.
         if loco_prev != loco_next {
             match (loco_prev, loco_next) {
                 (LocomotionState::Walking, LocomotionState::Idle) if walk_done => {
