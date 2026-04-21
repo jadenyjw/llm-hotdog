@@ -13,21 +13,24 @@ pub enum LlmError {
     Other(String),
 }
 
+/// Result of a single chat call.
+pub struct ChatOutput {
+    pub action: Value,
+    pub thinking: Option<String>,
+}
+
 #[async_trait]
 pub trait LlmProvider: Send + Sync {
-    /// Run a single turn. `system` is the system prompt, `user` is the user message,
-    /// `schema` is a JSON schema the provider should constrain output to.
-    /// Returns the parsed JSON value (NOT a string) — i.e. the model's constrained reply.
+    /// `image`, if Some, is JPEG bytes sent to the multimodal endpoint.
     async fn chat(
         &self,
         system: &str,
         user: &str,
         schema: &Value,
-    ) -> Result<Value, LlmError>;
+        image: Option<&[u8]>,
+    ) -> Result<ChatOutput, LlmError>;
 }
 
-/// Test double: returns preset responses in FIFO order. If the queue runs out,
-/// every subsequent call returns `LlmError::Other("mock exhausted")`.
 pub struct MockLlmProvider {
     pub responses: tokio::sync::Mutex<std::collections::VecDeque<Result<Value, LlmError>>>,
 }
@@ -42,8 +45,16 @@ impl MockLlmProvider {
 
 #[async_trait]
 impl LlmProvider for MockLlmProvider {
-    async fn chat(&self, _system: &str, _user: &str, _schema: &Value) -> Result<Value, LlmError> {
+    async fn chat(
+        &self,
+        _system: &str,
+        _user: &str,
+        _schema: &Value,
+        _image: Option<&[u8]>,
+    ) -> Result<ChatOutput, LlmError> {
         let mut q = self.responses.lock().await;
-        q.pop_front().unwrap_or_else(|| Err(LlmError::Other("mock exhausted".into())))
+        q.pop_front()
+            .unwrap_or_else(|| Err(LlmError::Other("mock exhausted".into())))
+            .map(|action| ChatOutput { action, thinking: None })
     }
 }
