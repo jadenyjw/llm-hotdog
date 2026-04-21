@@ -6,7 +6,12 @@ use std::time::Duration;
 pub struct Character {
     pub name: String,
     pub max_speed: f32,
+    pub max_turn_rate: f32,
 }
+
+/// Head pitch in radians. Positive = looking up. Clamped to ±π/3 at the system level.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct HeadPitch(pub f32);
 
 #[derive(Component)]
 pub struct ArmLink {
