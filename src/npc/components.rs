@@ -53,6 +53,36 @@ impl Default for MotorState {
     fn default() -> Self { MotorState::Idle }
 }
 
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum LocomotionState {
+    #[default]
+    Idle,
+    Walking,
+    Turning,
+}
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ArmState {
+    #[default]
+    Empty,
+    Reaching,
+    Gripping,
+    Holding,
+    Placing,
+}
+
+/// Per-action scratch state: start conditions + timers. Reset when entering a new state.
+#[derive(Component, Clone, Debug, Default)]
+pub struct ActionProgress {
+    pub walk_start: Option<Vec3>,
+    pub walk_target_meters: f32,
+    pub walk_blocked_for: f32,
+    pub turn_start_yaw: Option<f32>,
+    pub turn_target_degrees: f32,
+    pub reach_elapsed: f32,
+    pub place_elapsed: f32,
+}
+
 #[derive(Component, Default)]
 pub struct HeldObject(pub Option<Entity>);
 

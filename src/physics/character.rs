@@ -2,7 +2,8 @@ use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 
 use crate::npc::components::{
-    ArmLink, ArmSegment, ArmSide, ArmTarget, Character, EventBuffer, GrabRig, HeadPitch, HeldObject, Intent, MotorState, Named,
+    ActionProgress, ArmLink, ArmSegment, ArmSide, ArmState, ArmTarget, Character, EventBuffer,
+    GrabRig, HeadPitch, HeldObject, Intent, LocomotionState, MotorState, Named,
 };
 
 pub const CAPSULE_HALF_HEIGHT: f32 = 0.6;
@@ -69,7 +70,13 @@ pub fn spawn_character(
             ArmTarget::default(),
         ))
         // EventBuffer inserted separately: Bevy's bundle tuple arity caps at 15 components.
-        .insert((EventBuffer::default(), HeadPitch::default()))
+        .insert((
+            EventBuffer::default(),
+            HeadPitch::default(),
+            LocomotionState::default(),
+            ArmState::default(),
+            ActionProgress::default(),
+        ))
         .id();
 
     let left_upper = spawn_arm_segment(
