@@ -159,6 +159,10 @@ pub struct Brain {
     pub time_to_next_tick: Duration,
     pub tick_interval: Duration,
     pub pending: bool,
+    /// True once we've requested the pre-tick vision capture for the current window;
+    /// reset when the tick fires and the countdown restarts. Prevents spamming the
+    /// screenshot observer every frame during the ~250ms pre-arm window.
+    pub pre_armed: bool,
     pub last_action_summary: Option<String>,
     pub last_prompt_preview: Option<String>,
     pub last_thinking: Option<String>,
@@ -170,6 +174,7 @@ impl Brain {
             time_to_next_tick: stagger,
             tick_interval: interval,
             pending: false,
+            pre_armed: false,
             last_action_summary: None,
             last_prompt_preview: None,
             last_thinking: None,

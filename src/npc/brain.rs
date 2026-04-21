@@ -55,10 +55,12 @@ pub fn brain_schedule_system(
         brain.time_to_next_tick = brain.time_to_next_tick.saturating_sub(delta);
 
         // Pre-arm a capture ~250ms before the LLM call fires, so by the time we read
-        // `captured.jpeg` the GPU readback (once wired) has had several frames to complete.
-        // Without this, the image we read is always from the PREVIOUS tick (~think_interval old).
-        if brain.time_to_next_tick <= Duration::from_millis(250) {
+        // `captured.jpeg` the GPU readback has had several frames to complete. Without
+        // this, the image we read is always from the PREVIOUS tick (~think_interval old).
+        // `pre_armed` gates this to one request per tick window; it's reset below on fire.
+        if !brain.pre_armed && brain.time_to_next_tick <= Duration::from_millis(250) {
             capture_req.requested = true;
+            brain.pre_armed = true;
         }
 
         if !brain.time_to_next_tick.is_zero() { continue; }
@@ -118,6 +120,7 @@ pub fn brain_schedule_system(
 
         commands.entity(entity).insert(PendingLlmCall(task));
         brain.pending = true;
+        brain.pre_armed = false;
         brain.time_to_next_tick = brain.tick_interval;
     }
 }

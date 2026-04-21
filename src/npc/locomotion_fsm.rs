@@ -25,6 +25,9 @@ pub fn transition_locomotion(
         (S::Walking, I::WalkForward { .. }) => S::Walking,
         (S::Turning, I::Turn { .. }) if input.turn_done => S::Idle,
         (S::Turning, I::Turn { .. }) => S::Turning,
+        // Intent::Idle is an explicit cancel (keyboard release, LLM `wait`).
+        (S::Walking, I::Idle) => S::Idle,
+        (S::Turning, I::Idle) => S::Idle,
         (S::Walking, _) => S::Walking,
         (S::Turning, _) => S::Turning,
         (S::Idle, _) => S::Idle,
