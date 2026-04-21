@@ -1,6 +1,7 @@
 use bevy::prelude::*;
+use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 
-use crate::vision::camera::{FpvTarget, FPV_HEIGHT, FPV_WIDTH};
+use crate::vision::camera::FpvTarget;
 use crate::vision::encode::{encode_jpeg, overlay_crosshair};
 
 /// Set `requested = true` when you want the next frame's FPV output captured.
@@ -15,33 +16,42 @@ pub struct CapturedFrame {
     pub jpeg: Option<Vec<u8>>,
 }
 
-/// Per-frame: if capture is requested and the image asset's data is populated, grab it,
-/// overlay the crosshair, JPEG-encode, and stash in CapturedFrame.
-///
-/// Note: populating `Image.data` for a render target requires GPU→CPU readback, which
-/// Bevy doesn't wire automatically from a render target. If `data` is None in practice
-/// we'll need to plumb an async buffer in a follow-up. For now the capture just no-ops,
-/// which falls back to text-only LLM tiks without crashing.
+/// Kicks off a GPU→CPU readback of the FPV render target when requested. The captured
+/// bytes arrive asynchronously in `on_screenshot_captured` via Bevy's screenshot
+/// observer, which handles the render-graph copy + buffer mapping for us.
 pub fn vision_capture_system(
     mut requested: ResMut<CaptureRequested>,
     target: Option<Res<FpvTarget>>,
-    images: Res<Assets<Image>>,
-    mut captured: ResMut<CapturedFrame>,
+    mut commands: Commands,
 ) {
     if !requested.requested { return; }
     let Some(target) = target else { return; };
-    let Some(image) = images.get(&target.0) else { return; };
+    requested.requested = false;
+    commands
+        .spawn(Screenshot::image(target.0.clone()))
+        .observe(on_screenshot_captured);
+}
 
-    let Some(data) = image.data.as_ref() else { return; };
-
-    let mut rgba = data.clone();
-    overlay_crosshair(&mut rgba, FPV_WIDTH, FPV_HEIGHT);
-    match encode_jpeg(&rgba, FPV_WIDTH, FPV_HEIGHT) {
+fn on_screenshot_captured(
+    trigger: On<ScreenshotCaptured>,
+    mut captured: ResMut<CapturedFrame>,
+) {
+    let dyn_img = match trigger.image.clone().try_into_dynamic() {
+        Ok(d) => d.to_rgba8(),
+        Err(e) => {
+            eprintln!("[vision] screenshot → dynamic image failed: {:?}", e);
+            captured.jpeg = None;
+            return;
+        }
+    };
+    let (w, h) = dyn_img.dimensions();
+    let mut rgba = dyn_img.into_raw();
+    overlay_crosshair(&mut rgba, w, h);
+    match encode_jpeg(&rgba, w, h) {
         Ok(jpeg) => captured.jpeg = Some(jpeg),
         Err(e) => {
             eprintln!("[vision] jpeg encode failed: {}", e);
             captured.jpeg = None;
         }
     }
-    requested.requested = false;
 }
