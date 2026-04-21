@@ -1,9 +1,14 @@
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
-use npc_sandbox::{npc, physics, scene, ui};
+use clap::Parser;
+use npc_sandbox::{cli::{AppConfig, Cli}, npc, physics, scene, ui};
 
 fn main() {
+    let cli = Cli::parse();
+    let config = AppConfig::from(cli);
+
     App::new()
+        .insert_resource(config)
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "NPC Sandbox".into(),
