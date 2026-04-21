@@ -63,6 +63,25 @@ pub fn spawn_fpv_camera(
     commands.entity(body).add_child(camera_entity);
 }
 
+/// Pinned-corner UI inset that previews the FPV render target live. Spawned in
+/// PostStartup after `spawn_fpv_camera` has inserted the `FpvTarget` resource.
+pub fn spawn_fpv_preview(mut commands: Commands, target: Option<Res<FpvTarget>>) {
+    let Some(target) = target else { return; };
+    commands.spawn((
+        ImageNode::new(target.0.clone()),
+        Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(10.0),
+            right: Val::Px(10.0),
+            width: Val::Px(200.0),
+            height: Val::Px(200.0),
+            border: UiRect::all(Val::Px(1.0)),
+            ..default()
+        },
+        BorderColor::all(Color::srgb(0.6, 0.6, 0.6)),
+    ));
+}
+
 /// Per-frame: update the FPV camera's local rotation to reflect HeadPitch on the parent body.
 pub fn fpv_camera_pitch_update_system(
     bodies: Query<&HeadPitch, With<Character>>,

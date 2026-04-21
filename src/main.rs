@@ -49,7 +49,8 @@ fn main() {
         .add_systems(PostStartup, (
             attach_brain_if_autonomous,
             vision::camera::spawn_fpv_camera,
-        ))
+            vision::camera::spawn_fpv_preview,
+        ).chain())
         .add_systems(Update, (
             ui::camera::orbit_camera_system,
             ui::keyboard_harness::embodied_manual_controls,
