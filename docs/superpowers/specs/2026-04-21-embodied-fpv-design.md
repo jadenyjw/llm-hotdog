@@ -158,6 +158,11 @@ Dependencies added: `image = { version = "0.25", default-features = false, featu
 **Trait change** (`src/llm/provider.rs`):
 
 ```rust
+pub struct ChatOutput {
+    pub action: Value,              // parsed JSON response (grammar-constrained)
+    pub thinking: Option<String>,   // Gemma's native thinking trace, if provider supports it
+}
+
 #[async_trait]
 pub trait LlmProvider: Send + Sync {
     async fn chat(
@@ -166,13 +171,17 @@ pub trait LlmProvider: Send + Sync {
         user: &str,
         schema: &Value,
         image: Option<&[u8]>,   // JPEG bytes; None = text-only
-    ) -> Result<Value, LlmError>;
+    ) -> Result<ChatOutput, LlmError>;
 }
 ```
 
-`MockLlmProvider` ignores the image parameter. `OllamaProvider` converts `Some(bytes)` to base64 and sets `messages[1].images: [base64]` per Ollama's multimodal API.
+`MockLlmProvider` returns `thinking: None` plus its scripted action.
 
-**Brain change** (`src/npc/brain.rs`): before spawning the LLM task, trigger a vision capture, await it (within the same tick — block on the readback since it's microseconds of GPU→CPU), read the `CapturedFrame` resource, encode, and pass bytes into the task's `chat` call.
+`OllamaProvider` sends `{"think": true, ...}` in the chat request body (Gemma 4 e4b lists `thinking` in its Ollama capabilities). Ollama's response in thinking mode has `message.thinking` and `message.content` as separate fields; we parse both. If `thinking` is absent (e.g., model without that capability), we return `thinking: None` without error.
+
+Image handling: `Some(bytes)` → base64, set `messages[1].images: [base64]` per Ollama's multimodal API.
+
+**Brain change** (`src/npc/brain.rs`): before spawning the LLM task, trigger a vision capture and block on the readback (microseconds). Pass the JPEG bytes into the task's `chat` call. On completion, store both `outcome.action` (dispatched as before) and `outcome.thinking` into `Brain::last_thinking: Option<String>` for the debug overlay.
 
 ### Text prompt (stripped)
 
@@ -202,7 +211,18 @@ Removed from Phase 2's prompt: the "Around you:" entity list and the `describe_r
 
 ### Default tick interval
 
-`think_interval_secs` default: 3.0 → 5.0 to absorb vision-inference latency.
+`think_interval_secs` default: 3.0 → 7.0. Breakdown of the budget: ~1–2s for vision processing, ~3–5s for thinking tokens (Gemma emits reasoning before the final answer), ~0.5s for the grammar-constrained action output. We conservatively leave some headroom.
+
+### Debug overlay: show the thinking
+
+Phase 2's overlay shows name, goal, last action. Phase 3 adds:
+
+- **`thinking` preview**: last ~200 chars of Gemma's reasoning trace, word-wrapped. If longer, truncate with ellipsis.
+- A keybind (`T`) toggles between showing just the last line and showing the full thinking trace.
+
+Layout stays bottom-left. Total overlay height grows from ~4 lines to ~8–12 lines when expanded.
+
+A new `Brain::last_thinking: Option<String>` field holds it. Updated in `brain_poll_system` alongside `last_action_summary`.
 
 ## Data Flow
 
@@ -221,11 +241,14 @@ Every LLM tick (per-NPC, staggered):
   Spawn IoTaskPool task:
       • base64 the captured JPEG
       • OllamaProvider.chat(system, user, schema, Some(jpeg))
-      • parse NpcAction
+      • receive {action, thinking} from Ollama (think: true)
+      • parse action into NpcAction
       • return in LlmCallOutcome
       │
-      ▼  (~3-5s later, async)
+      ▼  (~5-7s later, async)
   brain_poll_system picks up result
+      │
+      ├─► brain.last_thinking = outcome.thinking    (for overlay)
       │
       ▼
   Dispatch action:
@@ -280,7 +303,7 @@ Pure functions get unit tests. Systems are smoke-tested by running the binary wi
 ## Risks
 
 - **Gemma 4 e4b vision accuracy.** The 8B multimodal may not reliably tell a blue block from a red block at 512×512 if they're small in frame. Mitigation: if observed in practice, add entity color labels overlaid on visible grabbables as a second-pass fix.
-- **LLM latency with images.** 3–5s per call under local Ollama. At 5s tick this is fine; at 3s tick it's borderline. Start with 5s.
+- **LLM latency with images + thinking.** 5–7s per call under local Ollama (~2s for image processing, 3–5s for thinking tokens). At 7s tick we should be fine; if Gemma ever stalls past 10s the `OllamaProvider` timeout already fails gracefully.
 - **Arm extending into Alice's face.** When head pitches hard down and `grab` fires, arm might enter the camera frustum and visually occlude. Acceptable (humans see their hand too) but worth watching.
 - **Rotation + physics stacking.** With Y rotation unlocked, Alice can spin faster than intended under impulse from a held object. We cap angular velocity and rely on `angular_damping: 4.0` (already set).
 - **Image size in prompts.** Base64 of a 50KB JPEG is ~67KB — transferred to Ollama via HTTP each tick. Trivial.
