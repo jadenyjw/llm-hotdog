@@ -1,10 +1,11 @@
-use crate::llm::provider::{LlmError, LlmProvider};
+use crate::llm::provider::{ChatOutput, LlmError, LlmProvider};
 use async_trait::async_trait;
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::Duration;
 
-const TIMEOUT: Duration = Duration::from_secs(10);
+const TIMEOUT: Duration = Duration::from_secs(15);
 
 pub struct OllamaProvider {
     pub url: String,
@@ -21,8 +22,6 @@ impl OllamaProvider {
         Self { url: url.into(), model: model.into(), client }
     }
 
-    /// Blocking reachability probe. Returns Ok(()) if Ollama answers `/api/tags`.
-    /// Intended for a one-shot startup check — spin up a runtime to run it.
     pub fn check_reachable_blocking(url: &str) -> Result<(), String> {
         let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
         rt.block_on(async {
@@ -47,15 +46,18 @@ impl OllamaProvider {
 #[derive(Serialize)]
 struct ChatRequest<'a> {
     model: &'a str,
-    messages: Vec<Message<'a>>,
+    messages: Vec<Message>,
     format: &'a Value,
     stream: bool,
+    think: bool,
 }
 
 #[derive(Serialize)]
-struct Message<'a> {
-    role: &'a str,
-    content: &'a str,
+struct Message {
+    role: String,
+    content: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    images: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -68,20 +70,40 @@ struct MessageOwned {
     #[allow(dead_code)]
     role: String,
     content: String,
+    #[serde(default)]
+    thinking: Option<String>,
 }
 
 #[async_trait]
 impl LlmProvider for OllamaProvider {
-    async fn chat(&self, system: &str, user: &str, schema: &Value) -> Result<Value, LlmError> {
+    async fn chat(
+        &self,
+        system: &str,
+        user: &str,
+        schema: &Value,
+        image: Option<&[u8]>,
+    ) -> Result<ChatOutput, LlmError> {
+        let mut user_msg = Message {
+            role: "user".into(),
+            content: user.to_string(),
+            images: Vec::new(),
+        };
+        if let Some(bytes) = image {
+            let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+            user_msg.images.push(b64);
+        }
+
         let body = ChatRequest {
             model: &self.model,
             messages: vec![
-                Message { role: "system", content: system },
-                Message { role: "user", content: user },
+                Message { role: "system".into(), content: system.to_string(), images: Vec::new() },
+                user_msg,
             ],
             format: schema,
             stream: false,
+            think: true,
         };
+
         let resp = self
             .client
             .post(format!("{}/api/chat", self.url))
@@ -98,8 +120,8 @@ impl LlmProvider for OllamaProvider {
             .json()
             .await
             .map_err(|e| LlmError::InvalidResponse(e.to_string()))?;
-        let value: Value = serde_json::from_str(&parsed.message.content)
+        let action: Value = serde_json::from_str(&parsed.message.content)
             .map_err(|e| LlmError::InvalidResponse(format!("content not JSON: {}", e)))?;
-        Ok(value)
+        Ok(ChatOutput { action, thinking: parsed.message.thinking })
     }
 }
