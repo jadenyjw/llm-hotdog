@@ -11,6 +11,8 @@ pub const UPPER_ARM_LEN: f32 = 0.35;
 pub const LOWER_ARM_LEN: f32 = 0.35;
 pub const ARM_RADIUS: f32 = 0.06;
 
+const CHARACTER_GROUP: Group = Group::GROUP_2;
+
 pub struct CharacterEntities {
     pub body: Entity,
     pub left_upper: Entity,
@@ -37,6 +39,9 @@ pub fn spawn_character(
     let body_mat = materials.add(color);
     let arm_mat = materials.add(darken(color, 0.5));
 
+    let character_filter = Group::ALL & !CHARACTER_GROUP;
+    let character_groups = CollisionGroups::new(CHARACTER_GROUP, character_filter);
+
     let body = commands
         .spawn((
             Mesh3d(body_mesh),
@@ -44,9 +49,10 @@ pub fn spawn_character(
             Transform::from_translation(position),
             RigidBody::Dynamic,
             Collider::capsule_y(CAPSULE_HALF_HEIGHT, CAPSULE_RADIUS),
-            LockedAxes::ROTATION_LOCKED_Y,
+            LockedAxes::ROTATION_LOCKED,
             Velocity::default(),
             Damping { linear_damping: 1.0, angular_damping: 4.0 },
+            character_groups,
             Character {
                 name: name.to_string(),
                 max_speed: 2.5,
@@ -60,23 +66,23 @@ pub fn spawn_character(
 
     let left_upper = spawn_arm_segment(
         commands, arm_mesh.clone(), arm_mat.clone(),
-        position + Vec3::new(-0.35, 0.4, 0.0),
-        ArmSide::Left, ArmSegment::Upper, body,
+        position + Vec3::new(-0.35, 0.225, 0.0),
+        ArmSide::Left, ArmSegment::Upper, body, character_groups,
     );
     let left_lower = spawn_arm_segment(
         commands, arm_mesh.clone(), arm_mat.clone(),
-        position + Vec3::new(-0.35, 0.05, 0.0),
-        ArmSide::Left, ArmSegment::Lower, body,
+        position + Vec3::new(-0.35, -0.125, 0.0),
+        ArmSide::Left, ArmSegment::Lower, body, character_groups,
     );
     let right_upper = spawn_arm_segment(
         commands, arm_mesh.clone(), arm_mat.clone(),
-        position + Vec3::new(0.35, 0.4, 0.0),
-        ArmSide::Right, ArmSegment::Upper, body,
+        position + Vec3::new(0.35, 0.225, 0.0),
+        ArmSide::Right, ArmSegment::Upper, body, character_groups,
     );
     let right_lower = spawn_arm_segment(
         commands, arm_mesh.clone(), arm_mat,
-        position + Vec3::new(0.35, 0.05, 0.0),
-        ArmSide::Right, ArmSegment::Lower, body,
+        position + Vec3::new(0.35, -0.125, 0.0),
+        ArmSide::Right, ArmSegment::Lower, body, character_groups,
     );
 
     // Shoulders: spherical joints attaching upper arm to body.
@@ -101,6 +107,7 @@ fn spawn_arm_segment(
     side: ArmSide,
     segment: ArmSegment,
     owner: Entity,
+    groups: CollisionGroups,
 ) -> Entity {
     let half_len = match segment {
         ArmSegment::Upper => UPPER_ARM_LEN * 0.5,
@@ -114,6 +121,7 @@ fn spawn_arm_segment(
         Collider::cylinder(half_len, ARM_RADIUS),
         Damping { linear_damping: 0.5, angular_damping: 2.0 },
         Velocity::default(),
+        groups,
         ArmLink { owner, side, segment },
     )).id()
 }
