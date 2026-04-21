@@ -65,21 +65,58 @@ pub fn spawn_fpv_camera(
 
 /// Pinned-corner UI inset that previews the FPV render target live. Spawned in
 /// PostStartup after `spawn_fpv_camera` has inserted the `FpvTarget` resource.
+///
+/// The crosshair bars are spawned as children so the preview shows the same gaze
+/// reticle the LLM sees in its JPEG (which has the crosshair stamped onto the
+/// pixel buffer by `overlay_crosshair` — the render-target texture itself has no
+/// overlay, so we draw the reticle here as a UI layer).
 pub fn spawn_fpv_preview(mut commands: Commands, target: Option<Res<FpvTarget>>) {
     let Some(target) = target else { return; };
-    commands.spawn((
-        ImageNode::new(target.0.clone()),
-        Node {
-            position_type: PositionType::Absolute,
-            top: Val::Px(10.0),
-            right: Val::Px(10.0),
-            width: Val::Px(200.0),
-            height: Val::Px(200.0),
-            border: UiRect::all(Val::Px(1.0)),
-            ..default()
-        },
-        BorderColor::all(Color::srgb(0.6, 0.6, 0.6)),
-    ));
+    const PREVIEW_SIZE: f32 = 200.0;
+    const ARM_LEN: f32 = 20.0;
+    const ARM_THICK: f32 = 2.0;
+    let cross_color = Color::srgb(0.25, 0.25, 0.25);
+
+    commands
+        .spawn((
+            ImageNode::new(target.0.clone()),
+            Node {
+                position_type: PositionType::Absolute,
+                top: Val::Px(10.0),
+                right: Val::Px(10.0),
+                width: Val::Px(PREVIEW_SIZE),
+                height: Val::Px(PREVIEW_SIZE),
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            BorderColor::all(Color::srgb(0.6, 0.6, 0.6)),
+        ))
+        .with_children(|p| {
+            // Horizontal bar.
+            p.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: Val::Px((PREVIEW_SIZE - ARM_THICK) * 0.5),
+                    left: Val::Px((PREVIEW_SIZE - ARM_LEN) * 0.5),
+                    width: Val::Px(ARM_LEN),
+                    height: Val::Px(ARM_THICK),
+                    ..default()
+                },
+                BackgroundColor(cross_color),
+            ));
+            // Vertical bar.
+            p.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: Val::Px((PREVIEW_SIZE - ARM_LEN) * 0.5),
+                    left: Val::Px((PREVIEW_SIZE - ARM_THICK) * 0.5),
+                    width: Val::Px(ARM_THICK),
+                    height: Val::Px(ARM_LEN),
+                    ..default()
+                },
+                BackgroundColor(cross_color),
+            ));
+        });
 }
 
 /// Per-frame: update the FPV camera's local rotation to reflect HeadPitch on the parent body.

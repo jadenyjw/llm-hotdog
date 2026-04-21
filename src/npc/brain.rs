@@ -12,7 +12,7 @@ use crate::npc::actions::{dispatch_action, npc_action_schema, NpcAction};
 use crate::npc::components::{
     Brain, Character, EventBuffer, EventKind, Goal, HeldObject, Intent, MemoryBuffer, Named,
 };
-use crate::npc::perception::build_prompt_embodied;
+use crate::npc::perception::{build_prompt_embodied, SYSTEM_PROMPT};
 use crate::vision::capture::{CaptureRequested, CapturedFrame};
 
 #[derive(Component)]
@@ -103,15 +103,6 @@ pub fn brain_schedule_system(
         let provider_arc = provider.0.clone();
         let schema = npc_action_schema();
         let prompt_owned = prompt.clone();
-        let system_prompt = if has_image {
-            "You control an NPC in a physics sandbox. You see the room from your point of \
-             view in the attached image. The small + marks your gaze direction. Your right \
-             arm reaches out in front of you to grab nearby objects. Choose ONE action per turn."
-                .to_string()
-        } else {
-            "You control an NPC in a physics sandbox. Choose ONE action per turn."
-                .to_string()
-        };
 
         let task = IoTaskPool::get().spawn(async move {
             std::thread::spawn(move || {
@@ -124,7 +115,7 @@ pub fn brain_schedule_system(
                     }
                 };
                 let res = rt.block_on(provider_arc.chat(
-                    &system_prompt, &prompt_owned, &schema, image.as_deref(),
+                    SYSTEM_PROMPT, &prompt_owned, &schema, image.as_deref(),
                 ));
                 let result = res.and_then(|out: ChatOutput| {
                     serde_json::from_value::<NpcAction>(out.action)
