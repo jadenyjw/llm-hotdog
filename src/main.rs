@@ -14,7 +14,10 @@ fn main() {
         }))
         .add_plugins(RapierPhysicsPlugin::<NoUserData>::default())
         .add_systems(Startup, (ui::camera::spawn_camera, spawn_world, spawn_alice))
-        .add_systems(Update, ui::camera::orbit_camera_system)
+        .add_systems(Update, (
+            ui::camera::orbit_camera_system,
+            ui::keyboard_harness::arrow_keys_drive_character,
+        ))
         .run();
 }
 
