@@ -1,1 +1,1 @@
-// phase 1: hand_authored module added later
+pub mod hand_authored;
