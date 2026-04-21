@@ -19,6 +19,7 @@ pub enum NpcAction {
     Drop,
     Place,
     RotateHeld { degrees: f32 },
+    Remember { note: String },
     Wait,
 }
 
@@ -29,17 +30,19 @@ pub fn npc_action_schema() -> Value {
         "properties": {
             "action": {
                 "type": "string",
-                "enum": ["walk_forward","turn","pitch","grab","drop","place","rotate_held","wait"]
+                "enum": ["walk_forward","turn","pitch","grab","drop","place","rotate_held","remember","wait"]
             },
             "meters":  {"type": "number"},
-            "degrees": {"type": "number"}
+            "degrees": {"type": "number"},
+            "note":    {"type": "string"}
         },
         "required": ["action"],
         "allOf": [
             {"if": {"properties": {"action": {"const": "walk_forward"}}}, "then": {"required": ["action","meters"]}},
             {"if": {"properties": {"action": {"const": "turn"}}},         "then": {"required": ["action","degrees"]}},
             {"if": {"properties": {"action": {"const": "pitch"}}},        "then": {"required": ["action","degrees"]}},
-            {"if": {"properties": {"action": {"const": "rotate_held"}}},  "then": {"required": ["action","degrees"]}}
+            {"if": {"properties": {"action": {"const": "rotate_held"}}},  "then": {"required": ["action","degrees"]}},
+            {"if": {"properties": {"action": {"const": "remember"}}},     "then": {"required": ["action","note"]}}
         ]
     })
 }
@@ -79,6 +82,12 @@ pub fn dispatch_action(action: &NpcAction, intent: &mut Intent) -> String {
             let d = degrees.clamp(-MAX_ROTATE_HELD_DEGREES, MAX_ROTATE_HELD_DEGREES);
             *intent = Intent::RotateHeld { degrees: d };
             format!("rotating held {:.0}°", d)
+        }
+        NpcAction::Remember { note } => {
+            // No physical motion — the note itself is written into MemoryBuffer by
+            // the caller, since dispatch_action deliberately stays pure.
+            *intent = Intent::Idle;
+            format!("noted: {}", note)
         }
         NpcAction::Wait => {
             *intent = Intent::Idle;
@@ -133,13 +142,35 @@ mod tests {
     }
 
     #[test]
-    fn schema_lists_all_eight_actions() {
+    fn schema_lists_all_nine_actions() {
         let schema = npc_action_schema();
         let variants = &schema["properties"]["action"]["enum"];
-        let names = ["walk_forward","turn","pitch","grab","drop","place","rotate_held","wait"];
+        let names = [
+            "walk_forward","turn","pitch","grab","drop","place",
+            "rotate_held","remember","wait",
+        ];
         for name in names {
             assert!(variants.as_array().unwrap().iter().any(|v| v == name), "missing {}", name);
         }
+    }
+
+    #[test]
+    fn roundtrip_remember() {
+        let a = NpcAction::Remember { note: "red_block is to my left".into() };
+        let s = serde_json::to_string(&a).unwrap();
+        assert_eq!(s, r#"{"action":"remember","note":"red_block is to my left"}"#);
+        assert_eq!(serde_json::from_str::<NpcAction>(&s).unwrap(), a);
+    }
+
+    #[test]
+    fn dispatch_remember_leaves_intent_idle() {
+        let mut intent = Intent::Grab;
+        let summary = dispatch_action(
+            &NpcAction::Remember { note: "wall ahead".into() },
+            &mut intent,
+        );
+        assert!(matches!(intent, Intent::Idle));
+        assert!(summary.contains("wall ahead"));
     }
 
     #[test]

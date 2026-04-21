@@ -10,7 +10,7 @@ use crate::llm::ollama::OllamaProvider;
 use crate::llm::provider::{ChatOutput, LlmError, LlmProvider};
 use crate::npc::actions::{dispatch_action, npc_action_schema, NpcAction};
 use crate::npc::components::{
-    Brain, Character, EventBuffer, EventKind, Goal, HeldObject, Intent, Named,
+    Brain, Character, EventBuffer, EventKind, Goal, HeldObject, Intent, MemoryBuffer, Named,
 };
 use crate::npc::perception::build_prompt_embodied;
 use crate::vision::capture::{CaptureRequested, CapturedFrame};
@@ -39,7 +39,7 @@ pub fn brain_schedule_system(
     mut commands: Commands,
     named_q: Query<(Entity, &Named)>,
     mut brains: Query<
-        (Entity, &Named, &mut Brain, &Goal, &HeldObject, &EventBuffer),
+        (Entity, &Named, &mut Brain, &Goal, &HeldObject, &EventBuffer, &MemoryBuffer),
         (With<Character>, Without<PendingLlmCall>),
     >,
 ) {
@@ -50,13 +50,18 @@ pub fn brain_schedule_system(
         named_q.iter().find(|(ent, _)| *ent == e).map(|(_, n)| n.0.clone())
     };
 
-    for (entity, self_name, mut brain, goal, held, events) in brains.iter_mut() {
+    for (entity, self_name, mut brain, goal, held, events, memory) in brains.iter_mut() {
         if brain.pending { continue; }
         brain.time_to_next_tick = brain.time_to_next_tick.saturating_sub(delta);
-        if !brain.time_to_next_tick.is_zero() { continue; }
 
-        // Kick off a vision capture (will be ready within a frame or two).
-        capture_req.requested = true;
+        // Pre-arm a capture ~250ms before the LLM call fires, so by the time we read
+        // `captured.jpeg` the GPU readback (once wired) has had several frames to complete.
+        // Without this, the image we read is always from the PREVIOUS tick (~think_interval old).
+        if brain.time_to_next_tick <= Duration::from_millis(250) {
+            capture_req.requested = true;
+        }
+
+        if !brain.time_to_next_tick.is_zero() { continue; }
 
         let holding_name = held.0.and_then(name_of);
         let image = captured.jpeg.clone();
@@ -67,6 +72,7 @@ pub fn brain_schedule_system(
             &goal.0,
             holding_name.as_deref(),
             events,
+            memory,
             has_image,
         );
         brain.last_prompt_preview = Some(prompt.lines().take(2).collect::<Vec<_>>().join(" | "));
@@ -76,8 +82,8 @@ pub fn brain_schedule_system(
         let prompt_owned = prompt.clone();
         let system_prompt = if has_image {
             "You control an NPC in a physics sandbox. You see the room from your point of \
-             view in the attached image. The small + at the center is where your arm will \
-             aim when you grab. Choose ONE action per turn."
+             view in the attached image. The small + marks your gaze direction. Your right \
+             arm reaches out in front of you to grab nearby objects. Choose ONE action per turn."
                 .to_string()
         } else {
             "You control an NPC in a physics sandbox. Choose ONE action per turn."
@@ -125,6 +131,7 @@ pub fn event_text_for_action(a: &NpcAction) -> String {
         NpcAction::Drop                   => "decided: drop".into(),
         NpcAction::Place                  => "decided: place".into(),
         NpcAction::RotateHeld { degrees } => format!("decided: rotate_held {:.0}°", degrees),
+        NpcAction::Remember { note }      => format!("decided: remember \"{}\"", note),
         NpcAction::Wait                   => "decided: wait".into(),
     }
 }
@@ -135,9 +142,12 @@ pub fn default_stagger(npc_index: usize) -> Duration {
 
 pub fn brain_poll_system(
     mut commands: Commands,
-    mut chars: Query<(Entity, &mut Brain, &mut Intent, &mut EventBuffer, &mut PendingLlmCall), With<Character>>,
+    mut chars: Query<
+        (Entity, &mut Brain, &mut Intent, &mut EventBuffer, &mut MemoryBuffer, &mut PendingLlmCall),
+        With<Character>,
+    >,
 ) {
-    for (entity, mut brain, mut intent, mut events, mut task) in chars.iter_mut() {
+    for (entity, mut brain, mut intent, mut events, mut memory, mut task) in chars.iter_mut() {
         let Some(outcome) = future::block_on(future::poll_once(&mut task.0)) else { continue; };
 
         brain.pending = false;
@@ -146,6 +156,9 @@ pub fn brain_poll_system(
         match outcome.result {
             Ok((action, thinking)) => {
                 brain.last_thinking = thinking;
+                if let NpcAction::Remember { note } = &action {
+                    memory.push(note.clone());
+                }
                 let summary = dispatch_action(&action, &mut intent);
                 events.push(EventKind::ActionStarted(summary));
                 brain.last_action_summary = Some(event_text_for_action(&action));

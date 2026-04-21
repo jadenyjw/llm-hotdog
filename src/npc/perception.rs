@@ -1,7 +1,7 @@
-use crate::npc::components::{EventBuffer, EventKind};
+use crate::npc::components::{EventBuffer, EventKind, MemoryBuffer};
 
 /// Stripped prompt for Phase 3. Vision carries spatial info; text carries identity +
-/// state + recent events + action list. Deterministic.
+/// state + recent events + persistent notes + action list. Deterministic.
 ///
 /// `has_image` controls whether the prompt references the attached FPV image. When
 /// false (e.g. capture not yet producing bytes), the vision language is omitted so
@@ -12,6 +12,7 @@ pub fn build_prompt_embodied(
     goal: &str,
     is_holding: Option<&str>,
     events: &EventBuffer,
+    memory: &MemoryBuffer,
     has_image: bool,
 ) -> String {
     let mut out = String::new();
@@ -51,10 +52,21 @@ pub fn build_prompt_embodied(
     }
     out.push('\n');
 
+    // Persistent notes written via `remember`.
+    if memory.notes.is_empty() {
+        out.push_str("Your notes to self: (none yet — use `remember` to save short reminders)\n");
+    } else {
+        out.push_str("Your notes to self:\n");
+        for note in memory.notes.iter() {
+            out.push_str(&format!("- {}\n", note));
+        }
+    }
+    out.push('\n');
+
     if has_image {
         out.push_str(
-            "You can see the room in the attached image. The small + at the center is where \
-             your arm will aim when you grab. ",
+            "You can see the room in the attached image. The small + marks your gaze direction. \
+             Your right arm reaches out in front of you to grab nearby objects. ",
         );
     } else {
         out.push_str(
@@ -70,6 +82,7 @@ pub fn build_prompt_embodied(
          {\"action\":\"drop\"}                                (release held)\n  \
          {\"action\":\"place\"}                               (lower held, release on contact)\n  \
          {\"action\":\"rotate_held\",\"degrees\":<number>}   (rotate held on Y)\n  \
+         {\"action\":\"remember\",\"note\":\"<short string>\"}  (save a note to read on future turns; max 200 chars)\n  \
          {\"action\":\"wait\"}",
     );
 

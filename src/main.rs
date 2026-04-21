@@ -81,6 +81,25 @@ fn spawn_world(
         Collider::cuboid(10.0, 0.05, 10.0),
     ));
 
+    // Boundary walls — keep the agent (and dynamic blocks) on the 20×20 floor.
+    let wall_mat = materials.add(Color::srgb(0.45, 0.4, 0.35));
+    let wall_h: f32 = 2.0;
+    let wall_t: f32 = 0.2;
+    for (x, z, sx, sz) in [
+        ( 0.0, -10.1, 20.0, wall_t),
+        ( 0.0,  10.1, 20.0, wall_t),
+        (-10.1,  0.0, wall_t, 20.0),
+        ( 10.1,  0.0, wall_t, 20.0),
+    ] {
+        commands.spawn((
+            Mesh3d(meshes.add(Cuboid::new(sx, wall_h, sz))),
+            MeshMaterial3d(wall_mat.clone()),
+            Transform::from_xyz(x, wall_h * 0.5, z),
+            RigidBody::Fixed,
+            Collider::cuboid(sx * 0.5, wall_h * 0.5, sz * 0.5),
+        ));
+    }
+
     commands.spawn((
         DirectionalLight {
             illuminance: 10_000.0,

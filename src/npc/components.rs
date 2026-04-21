@@ -133,6 +133,26 @@ impl EventBuffer {
     }
 }
 
+/// Rolling ring of free-form notes the LLM has written to itself via the `remember` action.
+/// Rendered into each prompt so reasoning can persist beyond the 6-entry event buffer.
+#[derive(Component, Clone, Debug, Default)]
+pub struct MemoryBuffer {
+    pub notes: VecDeque<String>,
+}
+
+impl MemoryBuffer {
+    pub const CAPACITY: usize = 8;
+    pub const MAX_NOTE_CHARS: usize = 200;
+
+    pub fn push(&mut self, note: String) {
+        let trimmed: String = note.chars().take(Self::MAX_NOTE_CHARS).collect();
+        if self.notes.len() == Self::CAPACITY {
+            self.notes.pop_front();
+        }
+        self.notes.push_back(trimmed);
+    }
+}
+
 /// Strategic brain: tracks when to next invoke the LLM.
 #[derive(Component, Debug)]
 pub struct Brain {

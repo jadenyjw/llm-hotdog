@@ -287,6 +287,10 @@ pub fn motor_system(
                 }
                 (ArmState::Holding, ArmState::Placing) => {
                     progress.place_elapsed = 0.0;
+                    // Detach the held joint so gravity lowers the block until contact.
+                    if let Some(held_e) = held.0 {
+                        commands.entity(held_e).remove::<ImpulseJoint>();
+                    }
                 }
                 (ArmState::Placing, ArmState::Empty) => {
                     if place_contact {
@@ -310,20 +314,18 @@ pub fn motor_system(
             }
         }
 
-        // Arm target for IK.
+        // Arm target for IK. `Gripping` is a one-frame transit state; keep the target
+        // pointed at the grab point so the arm doesn't relax between joint attach (on
+        // Reaching→Gripping) and the next frame's Holding state.
         match *arm_state {
-            ArmState::Reaching | ArmState::Holding | ArmState::Placing => {
+            ArmState::Reaching
+            | ArmState::Gripping
+            | ArmState::Holding
+            | ArmState::Placing => {
                 arm_target.hand_target = Some(reach_target);
             }
-            _ => {
+            ArmState::Empty => {
                 arm_target.hand_target = None;
-            }
-        }
-
-        // During Placing, detach the held joint so gravity lowers the block until contact.
-        if *arm_state == ArmState::Placing {
-            if let Some(held_e) = held.0 {
-                commands.entity(held_e).remove::<ImpulseJoint>();
             }
         }
     }
