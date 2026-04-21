@@ -1,9 +1,29 @@
+use std::time::Duration;
+
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
-use npc_sandbox::{npc, physics, scene, ui};
+use clap::Parser;
+use npc_sandbox::{cli::{AppConfig, Cli}, llm::ollama::OllamaProvider, npc, physics, scene, ui};
+use npc_sandbox::npc::brain::{brain_poll_system, brain_schedule_system, default_stagger, init_provider};
+use npc_sandbox::npc::components::{Brain, Character, Goal};
 
 fn main() {
+    let cli = Cli::parse();
+    let config = AppConfig::from(cli);
+
+    if config.autonomous {
+        match OllamaProvider::check_reachable_blocking(&config.ollama_url) {
+            Ok(()) => eprintln!("[ollama] reachable at {}", config.ollama_url),
+            Err(e) => eprintln!(
+                "[ollama] WARNING: {}. Start Ollama with `ollama serve` \
+                 and pull the model with `ollama pull {}`. Autonomous NPCs will emit `wait` until reachable.",
+                e, config.model
+            ),
+        }
+    }
+
     App::new()
+        .insert_resource(config)
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "NPC Sandbox".into(),
@@ -18,6 +38,9 @@ fn main() {
             spawn_world,
             spawn_alice,
             scene::hand_authored::spawn_test_scene,
+            init_provider,
+            attach_brain_if_autonomous,
+            ui::debug_overlay::spawn_overlay,
         ))
         .add_systems(Update, (
             ui::camera::orbit_camera_system,
@@ -27,6 +50,9 @@ fn main() {
             ui::keyboard_harness::q_issues_drop,
             npc::motor::motor_system,
             physics::arm_motor::arm_motor_system,
+            brain_schedule_system,
+            brain_poll_system,
+            ui::debug_overlay::update_overlay,
         ))
         .run();
 }
@@ -68,4 +94,21 @@ fn spawn_alice(
         Color::srgb(0.8, 0.4, 0.2),
         Vec3::new(0.0, 1.0, 0.0),
     );
+}
+
+fn attach_brain_if_autonomous(
+    config: Res<AppConfig>,
+    mut commands: Commands,
+    q: Query<Entity, With<Character>>,
+) {
+    if !config.autonomous { return; }
+    for (i, e) in q.iter().enumerate() {
+        commands.entity(e).insert((
+            Brain::new(
+                Duration::from_secs_f32(config.think_interval_secs),
+                default_stagger(i),
+            ),
+            Goal("explore the room and move blocks around".to_string()),
+        ));
+    }
 }

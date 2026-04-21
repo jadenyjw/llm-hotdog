@@ -1,6 +1,8 @@
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 
+use crate::npc::components::Named;
+
 pub fn spawn_test_scene(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -17,6 +19,7 @@ pub fn spawn_test_scene(
         Transform::from_xyz(3.0, 1.0, 0.0),
         RigidBody::Fixed,
         Collider::cuboid(1.0, 0.05, 0.5),
+        Named::new("table"),
     ));
 
     // Legs (four)
@@ -31,13 +34,13 @@ pub fn spawn_test_scene(
     }
 
     // Blocks scattered on the table
-    let block_colors = [
-        Color::srgb(0.2, 0.4, 0.9),
-        Color::srgb(0.9, 0.2, 0.2),
-        Color::srgb(0.2, 0.9, 0.2),
-        Color::srgb(0.9, 0.9, 0.2),
+    let blocks = [
+        (Color::srgb(0.2, 0.4, 0.9), "blue_block"),
+        (Color::srgb(0.9, 0.2, 0.2), "red_block"),
+        (Color::srgb(0.2, 0.9, 0.2), "green_block"),
+        (Color::srgb(0.9, 0.9, 0.2), "yellow_block"),
     ];
-    for (i, color) in block_colors.iter().enumerate() {
+    for (i, (color, name)) in blocks.iter().enumerate() {
         let x = 3.0 + (i as f32 - 1.5) * 0.35;
         commands.spawn((
             Mesh3d(meshes.add(Cuboid::new(0.2, 0.2, 0.2))),
@@ -46,6 +49,7 @@ pub fn spawn_test_scene(
             RigidBody::Dynamic,
             Collider::cuboid(0.1, 0.1, 0.1),
             Velocity::default(),
+            Named::new(*name),
         ));
     }
 
@@ -54,5 +58,6 @@ pub fn spawn_test_scene(
         Mesh3d(meshes.add(Cuboid::new(1.0, 0.01, 1.0))),
         MeshMaterial3d(materials.add(Color::srgb(0.8, 0.1, 0.1))),
         Transform::from_xyz(-2.0, 0.005, 0.0),
+        Named::new("red_mat"),
     ));
 }
