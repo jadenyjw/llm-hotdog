@@ -94,29 +94,57 @@ fn walk_progress_perpendicular_drift_does_not_count() {
 }
 
 #[test]
-fn turn_progress_zero_delta_not_done() {
-    let (turned, done) = turn_progress(0.0, 0.0, 90.0);
-    assert!(turned.abs() < 1e-4);
-    assert!(!done);
+fn turn_progress_zero_delta_is_zero_step() {
+    let step = turn_progress(0.0, 0.0, 90.0);
+    assert!(step.abs() < 1e-4);
 }
 
 #[test]
-fn turn_progress_positive_target_tracks_right_turn() {
-    // Right turn: yaw decreases from 0 to -π/2. Target +90° (right). Expected turned ≈ 90°.
-    let start = 0.0;
-    let current = -FRAC_PI_2;
-    let (turned, done) = turn_progress(start, current, 90.0);
-    assert!((turned - 90.0).abs() < 1e-2, "got {}", turned);
-    assert!(done);
+fn turn_progress_right_turn_step_is_positive() {
+    // Right turn: yaw decreases from 0 to -π/2. Target +90° (right).
+    // Per-frame (or whole) step from prev=0 to current=-π/2 should report +90°.
+    let step = turn_progress(0.0, -FRAC_PI_2, 90.0);
+    assert!((step - 90.0).abs() < 1e-2, "got {}", step);
 }
 
 #[test]
-fn turn_progress_wraps_around_pi() {
-    // Start near +π, end just past -π — shortest path is a small left turn
-    // (yaw INCREASED by 0.2 rad, crossing through ±π). Target -15° (left turn).
-    let start = std::f32::consts::PI - 0.1;
+fn turn_progress_left_turn_step_is_positive() {
+    // Left turn target: prev=0, current=+π/2 (yaw increased). Target -90° (left).
+    // Progress toward a negative target from a positive yaw delta → positive step.
+    let step = turn_progress(0.0, FRAC_PI_2, -90.0);
+    assert!((step - 90.0).abs() < 1e-2, "got {}", step);
+}
+
+#[test]
+fn turn_progress_wraps_across_pi() {
+    // Prev just below +π, current just past -π — shortest path is a small left turn
+    // (yaw INCREASED by 0.2 rad across the wrap). Target -15° (left) → progress +11.5°.
+    let prev = std::f32::consts::PI - 0.1;
     let current = -std::f32::consts::PI + 0.1;
-    let (turned, _done) = turn_progress(start, current, -15.0);
-    // Real rotation ≈ 0.2 rad ≈ 11.5°, left direction (yaw increased).
-    assert!(turned < 20.0 && turned > 8.0, "got {}", turned);
+    let step = turn_progress(prev, current, -15.0);
+    assert!((step - 11.5).abs() < 1.0, "got {}", step);
+}
+
+#[test]
+fn turn_progress_accumulates_past_exact_180_via_overshoot() {
+    // The bug this test guards: when a Turn {degrees: 180} right turn pushes yaw past
+    // −π and wraps to +π − ε, a start-vs-current comparison flips sign and reports
+    // zero progress, so the turn spins forever. The incremental accumulator must
+    // keep adding ~2°/frame across the wrap so completion fires cleanly.
+    let target = 180.0_f32;
+    let step_rad = 2.0_f32.to_radians(); // 2° right-turn per frame
+    let mut yaw = 0.0_f32;
+    let mut acc = 0.0_f32;
+    // 95 frames × 2°/frame = 190° — a comfortable overshoot past 180°. The yaw
+    // trajectory passes through −π exactly on frame 90 and wraps to +π from frame
+    // 91 onward, exercising the wraparound case the old implementation hit.
+    for _ in 0..95 {
+        let raw = yaw - step_rad;
+        // Emulate Bevy's to_euler normalization to (−π, π].
+        let new_yaw = f32::atan2(raw.sin(), raw.cos());
+        acc += turn_progress(yaw, new_yaw, target);
+        yaw = new_yaw;
+    }
+    assert!(acc >= 180.0, "accumulator must complete past 180°, got {}", acc);
+    assert!(acc < 200.0, "should not overcount, got {}", acc);
 }

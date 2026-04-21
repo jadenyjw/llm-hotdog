@@ -52,6 +52,20 @@ pub fn brain_schedule_system(
 
     for (entity, self_name, mut brain, goal, held, events, memory, intent) in brains.iter_mut() {
         if brain.pending { continue; }
+
+        let is_idle = matches!(*intent, Intent::Idle);
+        let just_became_idle = is_idle && !brain.prev_intent_idle;
+        brain.prev_intent_idle = is_idle;
+
+        // If the timer already expired while an action was still running and that action
+        // has just completed, the previously-captured image is stale (taken up to several
+        // seconds ago). Push the timer forward by the pre-arm window and clear pre_armed
+        // so the screenshot gets re-requested and lands before we fire.
+        if just_became_idle && brain.time_to_next_tick.is_zero() {
+            brain.time_to_next_tick = Duration::from_millis(250);
+            brain.pre_armed = false;
+        }
+
         brain.time_to_next_tick = brain.time_to_next_tick.saturating_sub(delta);
 
         // Pre-arm a capture ~250ms before the LLM call fires, so by the time we read
@@ -68,8 +82,9 @@ pub fn brain_schedule_system(
         // Serialize ticks behind the motor: if the previous action is still running
         // (walking, turning, reaching, placing…), wait for Intent to return to Idle
         // before firing the next LLM call. Timer stays at 0 so we fire the frame
-        // the motor clears Intent.
-        if !matches!(*intent, Intent::Idle) { continue; }
+        // the motor clears Intent — plus the re-arm window above when that moment
+        // arrives after the timer already expired.
+        if !is_idle { continue; }
 
         let holding_name = held.0.and_then(name_of);
         let image = captured.jpeg.clone();

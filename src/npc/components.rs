@@ -64,8 +64,9 @@ pub struct ActionProgress {
     pub walk_start: Option<Vec3>,
     pub walk_target_meters: f32,
     pub walk_blocked_for: f32,
-    pub turn_start_yaw: Option<f32>,
+    pub turn_prev_yaw: Option<f32>,
     pub turn_target_degrees: f32,
+    pub turn_accumulated_degrees: f32,
     pub reach_elapsed: f32,
     pub place_elapsed: f32,
 }
@@ -163,6 +164,10 @@ pub struct Brain {
     /// reset when the tick fires and the countdown restarts. Prevents spamming the
     /// screenshot observer every frame during the ~250ms pre-arm window.
     pub pre_armed: bool,
+    /// Whether `Intent` was `Idle` on the previous schedule frame. Used to detect the
+    /// moment a long-running action finishes so we can re-arm a fresh capture before
+    /// firing a tick that had been held off waiting for motion to complete.
+    pub prev_intent_idle: bool,
     pub last_action_summary: Option<String>,
     pub last_prompt_preview: Option<String>,
     pub last_thinking: Option<String>,
@@ -175,6 +180,7 @@ impl Brain {
             tick_interval: interval,
             pending: false,
             pre_armed: false,
+            prev_intent_idle: true,
             last_action_summary: None,
             last_prompt_preview: None,
             last_thinking: None,

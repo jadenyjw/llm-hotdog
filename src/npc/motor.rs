@@ -86,12 +86,13 @@ pub fn motor_system(
                 }
             }
             Intent::Turn { degrees } => {
-                let fresh = progress.turn_start_yaw.is_none()
+                let fresh = progress.turn_prev_yaw.is_none()
                     || (progress.turn_target_degrees - degrees).abs() > 1e-4;
                 if fresh {
                     let (yaw, _, _) = tf.rotation.to_euler(EulerRot::YXZ);
-                    progress.turn_start_yaw = Some(yaw);
+                    progress.turn_prev_yaw = Some(yaw);
                     progress.turn_target_degrees = degrees;
+                    progress.turn_accumulated_degrees = 0.0;
                 }
             }
             _ => {}
@@ -115,12 +116,15 @@ pub fn motor_system(
         }
         let walk_blocked = progress.walk_blocked_for >= WALK_BLOCKED_TIMEOUT_SECS;
 
-        let (_turn_turned, turn_done) = match progress.turn_start_yaw {
-            Some(start) => {
+        let turn_done = match progress.turn_prev_yaw {
+            Some(prev) => {
                 let (yaw, _, _) = tf.rotation.to_euler(EulerRot::YXZ);
-                turn_progress(start, yaw, progress.turn_target_degrees)
+                let step = turn_progress(prev, yaw, progress.turn_target_degrees);
+                progress.turn_accumulated_degrees += step;
+                progress.turn_prev_yaw = Some(yaw);
+                progress.turn_accumulated_degrees >= progress.turn_target_degrees.abs()
             }
-            None => (0.0, false),
+            None => false,
         };
 
         // 3. Transition locomotion.
@@ -162,7 +166,8 @@ pub fn motor_system(
                 progress.walk_start = None;
             }
             if loco_prev == LocomotionState::Turning && loco_next != LocomotionState::Turning {
-                progress.turn_start_yaw = None;
+                progress.turn_prev_yaw = None;
+                progress.turn_accumulated_degrees = 0.0;
             }
         }
 

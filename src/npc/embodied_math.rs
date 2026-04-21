@@ -34,21 +34,22 @@ pub fn walk_progress(
     (traveled, done)
 }
 
-/// Progress of a turn action.
-/// Returns `(degrees_turned, done)`. Handles wraparound at ±π correctly.
-/// Convention: positive `target_degrees` means a right turn (yaw decreases),
-/// which matches the body yaw convention used by the motor system.
-pub fn turn_progress(
-    start_yaw: f32,
-    current_yaw: f32,
-    target_degrees: f32,
-) -> (f32, bool) {
-    // Shortest signed angular delta in (-π, π] via atan2 identity.
-    let raw = start_yaw - current_yaw;
-    let delta = f32::atan2(raw.sin(), raw.cos());
-    // Positive-degrees target → yaw decreased (right turn) → positive delta is progress.
-    let signed_delta_deg = delta.to_degrees() * target_degrees.signum();
-    let turned = signed_delta_deg.max(0.0);
-    let done = turned >= target_degrees.abs();
-    (turned, done)
+/// Per-frame signed progress of a turn action, in degrees.
+///
+/// Returns how far the body rotated toward `target_degrees` since `prev_yaw`, as a
+/// signed quantity: positive = progress, negative = regression. Caller accumulates
+/// the returned step across frames and compares the running total against
+/// `target_degrees.abs()` to detect completion.
+///
+/// The atan2 shortest-angle identity assumes `|current − prev| < π`, which holds
+/// for any realistic per-frame angular velocity. Accumulating incremental steps
+/// this way (rather than comparing start vs current directly) correctly handles
+/// targets at exactly ±180°, where a single comparison would ambiguously flip
+/// sign the moment the body crosses ±π.
+///
+/// Convention: positive `target_degrees` = right turn (yaw decreases).
+pub fn turn_progress(prev_yaw: f32, current_yaw: f32, target_degrees: f32) -> f32 {
+    let raw = current_yaw - prev_yaw;
+    let step_rad = f32::atan2(raw.sin(), raw.cos());
+    step_rad.to_degrees() * -target_degrees.signum()
 }
