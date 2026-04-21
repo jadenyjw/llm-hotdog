@@ -2,12 +2,17 @@ use crate::npc::components::{EventBuffer, EventKind};
 
 /// Stripped prompt for Phase 3. Vision carries spatial info; text carries identity +
 /// state + recent events + action list. Deterministic.
+///
+/// `has_image` controls whether the prompt references the attached FPV image. When
+/// false (e.g. capture not yet producing bytes), the vision language is omitted so
+/// the model isn't told about an image that wasn't actually sent.
 pub fn build_prompt_embodied(
     name: &str,
     personality: &str,
     goal: &str,
     is_holding: Option<&str>,
     events: &EventBuffer,
+    has_image: bool,
 ) -> String {
     let mut out = String::new();
 
@@ -46,9 +51,18 @@ pub fn build_prompt_embodied(
     }
     out.push('\n');
 
+    if has_image {
+        out.push_str(
+            "You can see the room in the attached image. The small + at the center is where \
+             your arm will aim when you grab. ",
+        );
+    } else {
+        out.push_str(
+            "You have no visual input this turn; act based on the recent events above. ",
+        );
+    }
     out.push_str(
-        "You can see the room in the attached image. The small + at the center is where \
-         your arm will aim when you grab. Choose ONE action as JSON:\n  \
+        "Choose ONE action as JSON:\n  \
          {\"action\":\"walk_forward\",\"meters\":<number>}  (negative = backward, clamped ±3m)\n  \
          {\"action\":\"turn\",\"degrees\":<number>}          (positive = right, clamped ±180°)\n  \
          {\"action\":\"pitch\",\"degrees\":<number>}         (positive = up, accumulating, clamped ±60°)\n  \

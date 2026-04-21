@@ -59,23 +59,30 @@ pub fn brain_schedule_system(
         capture_req.requested = true;
 
         let holding_name = held.0.and_then(name_of);
+        let image = captured.jpeg.clone();
+        let has_image = image.is_some();
         let prompt = build_prompt_embodied(
             &self_name.0,
             "You are curious and methodical.",
             &goal.0,
             holding_name.as_deref(),
             events,
+            has_image,
         );
         brain.last_prompt_preview = Some(prompt.lines().take(2).collect::<Vec<_>>().join(" | "));
 
         let provider_arc = provider.0.clone();
         let schema = npc_action_schema();
         let prompt_owned = prompt.clone();
-        let system_prompt = "You control an NPC in a physics sandbox. You see the room from \
-             your point of view in the attached image. The small + at the center is where your \
-             arm will aim when you grab. Choose ONE action per turn."
-            .to_string();
-        let image = captured.jpeg.clone();
+        let system_prompt = if has_image {
+            "You control an NPC in a physics sandbox. You see the room from your point of \
+             view in the attached image. The small + at the center is where your arm will \
+             aim when you grab. Choose ONE action per turn."
+                .to_string()
+        } else {
+            "You control an NPC in a physics sandbox. Choose ONE action per turn."
+                .to_string()
+        };
 
         let task = IoTaskPool::get().spawn(async move {
             std::thread::spawn(move || {

@@ -1,16 +1,16 @@
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 
-use crate::npc::components::{ArmLink, ArmSegment, ArmSide, ArmTarget, HeadPitch};
+use crate::npc::components::{ArmLink, ArmSegment, ArmSide, ArmTarget};
 use crate::npc::embodied_math::shoulder_world;
 use crate::npc::ik::solve_two_bone_ik;
 use crate::physics::character::{LOWER_ARM_LEN, UPPER_ARM_LEN};
 
 pub fn arm_motor_system(
-    bodies: Query<(Entity, &Transform, &ArmTarget, &HeadPitch)>,
+    bodies: Query<(Entity, &Transform, &ArmTarget)>,
     mut arms: Query<(&ArmLink, &Transform, &mut Velocity)>,
 ) {
-    for (body, body_tf, target, _head_pitch) in bodies.iter() {
+    for (body, body_tf, target) in bodies.iter() {
         let Some(hand_target) = target.hand_target else { continue; };
 
         let shoulder = shoulder_world(body_tf.translation, body_tf.rotation);

@@ -71,18 +71,28 @@ pub fn motor_system(
         }
 
         // === Locomotion update ===
-        // 1. Initialize scratch state on new intent.
+        // 1. Initialize scratch state on a new or updated locomotion intent. Re-init if
+        // the target changes mid-motion (e.g. LLM issues a shorter/different walk) so
+        // we don't carry over stale progress from a previous action.
         let current = intent.clone();
         match current {
-            Intent::WalkForward { meters } if progress.walk_start.is_none() => {
-                progress.walk_start = Some(tf.translation);
-                progress.walk_target_meters = meters;
-                progress.walk_blocked_for = 0.0;
+            Intent::WalkForward { meters } => {
+                let fresh = progress.walk_start.is_none()
+                    || (progress.walk_target_meters - meters).abs() > 1e-4;
+                if fresh {
+                    progress.walk_start = Some(tf.translation);
+                    progress.walk_target_meters = meters;
+                    progress.walk_blocked_for = 0.0;
+                }
             }
-            Intent::Turn { degrees } if progress.turn_start_yaw.is_none() => {
-                let (yaw, _, _) = tf.rotation.to_euler(EulerRot::YXZ);
-                progress.turn_start_yaw = Some(yaw);
-                progress.turn_target_degrees = degrees;
+            Intent::Turn { degrees } => {
+                let fresh = progress.turn_start_yaw.is_none()
+                    || (progress.turn_target_degrees - degrees).abs() > 1e-4;
+                if fresh {
+                    let (yaw, _, _) = tf.rotation.to_euler(EulerRot::YXZ);
+                    progress.turn_start_yaw = Some(yaw);
+                    progress.turn_target_degrees = degrees;
+                }
             }
             _ => {}
         }
@@ -131,12 +141,10 @@ pub fn motor_system(
             match (loco_prev, loco_next) {
                 (LocomotionState::Walking, LocomotionState::Idle) if walk_done => {
                     events.push(EventKind::ActionCompleted(format!("walked {:.2}m", walk_traveled)));
-                    progress.walk_start = None;
                     *intent = Intent::Idle;
                 }
                 (LocomotionState::Walking, LocomotionState::Idle) if walk_blocked => {
                     events.push(EventKind::ActionFailed("walked into obstacle".into()));
-                    progress.walk_start = None;
                     *intent = Intent::Idle;
                 }
                 (LocomotionState::Turning, LocomotionState::Idle) if turn_done => {
@@ -144,10 +152,17 @@ pub fn motor_system(
                         "turned {:.0}°",
                         progress.turn_target_degrees
                     )));
-                    progress.turn_start_yaw = None;
                     *intent = Intent::Idle;
                 }
                 _ => {}
+            }
+            // Any transition LEAVING Walking/Turning clears that scratch, so re-entry
+            // always starts fresh (e.g. Walking → Turning, Turning → Walking, etc.).
+            if loco_prev == LocomotionState::Walking && loco_next != LocomotionState::Walking {
+                progress.walk_start = None;
+            }
+            if loco_prev == LocomotionState::Turning && loco_next != LocomotionState::Turning {
+                progress.turn_start_yaw = None;
             }
         }
 
