@@ -29,6 +29,9 @@ futures-lite = "2"
 # CLI
 clap = { version = "4", features = ["derive"] }
 
+# Error handling
+thiserror = "1"
+
 [profile.dev]
 opt-level = 1
 
