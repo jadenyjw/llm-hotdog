@@ -134,13 +134,17 @@ that did not complete, try waiting or walking closer before grabbing again.".to_
     }
 }
 
-/// Helper used by the poll system in Task 14 — declared here so both systems see it.
+/// Helper used by the poll system — declared here so both systems see it.
 pub fn event_text_for_action(a: &NpcAction) -> String {
     match a {
-        NpcAction::WalkTo { target } => format!("decided: walk to {}", target),
-        NpcAction::Grab { target }   => format!("decided: grab {}", target),
-        NpcAction::Drop              => "decided: drop".into(),
-        NpcAction::Wait              => "decided: wait".into(),
+        NpcAction::WalkForward { meters } => format!("decided: walk_forward {:.2}m", meters),
+        NpcAction::Turn { degrees }       => format!("decided: turn {:.0}°", degrees),
+        NpcAction::Pitch { degrees }      => format!("decided: pitch {:.0}°", degrees),
+        NpcAction::Grab                   => "decided: grab".into(),
+        NpcAction::Drop                   => "decided: drop".into(),
+        NpcAction::Place                  => "decided: place".into(),
+        NpcAction::RotateHeld { degrees } => format!("decided: rotate_held {:.0}°", degrees),
+        NpcAction::Wait                   => "decided: wait".into(),
     }
 }
 
@@ -152,19 +156,8 @@ pub fn default_stagger(npc_index: usize) -> Duration {
 /// Per-frame: poll pending LLM calls; on completion, dispatch action & append event.
 pub fn brain_poll_system(
     mut commands: Commands,
-    named_q: Query<(Entity, &Named, &Transform)>,
     mut chars: Query<(Entity, &mut Brain, &mut Intent, &mut EventBuffer, &mut PendingLlmCall), With<Character>>,
 ) {
-    // Snapshot (entity, name) pairs for the dispatcher.
-    let name_pairs: Vec<(Entity, String)> = named_q
-        .iter()
-        .map(|(e, n, _)| (e, n.0.clone()))
-        .collect();
-    let position_pairs: Vec<(Entity, Transform)> = named_q
-        .iter()
-        .map(|(e, _, t)| (e, *t))
-        .collect();
-
     for (entity, mut brain, mut intent, mut events, mut task) in chars.iter_mut() {
         let Some(outcome) = future::block_on(future::poll_once(&mut task.0)) else { continue; };
 
@@ -173,20 +166,9 @@ pub fn brain_poll_system(
 
         match outcome.result {
             Ok(action) => {
-                // Borrow-safe adaptation: pass slices of &str refs.
-                let name_slice: Vec<(Entity, &str)> =
-                    name_pairs.iter().map(|(e, n)| (*e, n.as_str())).collect();
-                match dispatch_action(&action, &name_slice, &position_pairs, &mut intent) {
-                    Ok(summary) => {
-                        events.push(EventKind::ActionStarted(summary));
-                        brain.last_action_summary = Some(event_text_for_action(&action));
-                    }
-                    Err(reason) => {
-                        events.push(EventKind::ActionFailed(reason.clone()));
-                        brain.last_action_summary = Some(format!("failed: {}", reason));
-                        *intent = Intent::Idle;
-                    }
-                }
+                let summary = dispatch_action(&action, &mut intent);
+                events.push(EventKind::ActionStarted(summary));
+                brain.last_action_summary = Some(event_text_for_action(&action));
             }
             Err(e) => {
                 let reason = format!("llm error: {}", e);
