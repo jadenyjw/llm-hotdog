@@ -1,4 +1,6 @@
 use bevy::prelude::*;
+use std::collections::VecDeque;
+use std::time::Duration;
 
 #[derive(Component)]
 pub struct Character {
@@ -64,4 +66,72 @@ pub struct Named(pub String);
 
 impl Named {
     pub fn new(name: impl Into<String>) -> Self { Self(name.into()) }
+}
+
+/// Natural-language goal the NPC is currently pursuing. Mutated by Brain via LLM calls.
+#[derive(Component, Clone, Debug, Default)]
+pub struct Goal(pub String);
+
+/// Categorized event for the NPC's rolling buffer.
+#[derive(Clone, Debug)]
+pub enum EventKind {
+    ActionStarted(String),   // "you started walking to blue_block"
+    ActionCompleted(String), // "you arrived at blue_block"
+    ActionFailed(String),    // "you couldn't reach blue_block"
+    Observation(String),     // "blue_block moved"
+}
+
+impl EventKind {
+    pub fn as_text(&self) -> &str {
+        match self {
+            EventKind::ActionStarted(s)
+            | EventKind::ActionCompleted(s)
+            | EventKind::ActionFailed(s)
+            | EventKind::Observation(s) => s,
+        }
+    }
+}
+
+/// Rolling ring buffer; spec says 6 entries.
+#[derive(Component, Clone, Debug, Default)]
+pub struct EventBuffer {
+    pub events: VecDeque<EventKind>,
+}
+
+impl EventBuffer {
+    pub const CAPACITY: usize = 6;
+
+    pub fn push(&mut self, ev: EventKind) {
+        if self.events.len() == Self::CAPACITY {
+            self.events.pop_front();
+        }
+        self.events.push_back(ev);
+    }
+}
+
+/// Strategic brain: tracks when to next invoke the LLM.
+#[derive(Component, Debug)]
+pub struct Brain {
+    /// Time remaining until the next scheduled LLM tick.
+    pub time_to_next_tick: Duration,
+    /// The interval between ticks (taken from AppConfig at spawn time).
+    pub tick_interval: Duration,
+    /// True when an LLM call is currently in flight — prevents double-dispatch.
+    pub pending: bool,
+    /// Last action the LLM returned, for overlay display.
+    pub last_action_summary: Option<String>,
+    /// Last perception prompt (trimmed), for overlay / debug.
+    pub last_prompt_preview: Option<String>,
+}
+
+impl Brain {
+    pub fn new(interval: Duration, stagger: Duration) -> Self {
+        Self {
+            time_to_next_tick: stagger,
+            tick_interval: interval,
+            pending: false,
+            last_action_summary: None,
+            last_prompt_preview: None,
+        }
+    }
 }
