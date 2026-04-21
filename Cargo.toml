@@ -32,6 +32,10 @@ clap = { version = "4", features = ["derive"] }
 # Error handling
 thiserror = "1"
 
+# Image encoding for vision capture
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+base64 = "0.22"
+
 [profile.dev]
 opt-level = 1
 
