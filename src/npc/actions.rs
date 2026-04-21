@@ -1,6 +1,8 @@
-use bevy::prelude::Entity;
+use bevy::prelude::{Entity, Transform};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+
+use crate::npc::components::Intent;
 
 /// Linear lookup over (entity, name) pairs. Case-sensitive, exact match.
 /// Returns the first match or None.
@@ -48,6 +50,44 @@ pub fn npc_action_schema() -> Value {
     })
 }
 
+/// Translate a chosen NpcAction into an Intent mutation, given a name lookup.
+/// Returns Ok(textual summary) on success or Err(reason) on a resolution failure
+/// that should be surfaced to the LLM via EventBuffer.
+pub fn dispatch_action(
+    action: &NpcAction,
+    lookup: &[(Entity, &str)],
+    target_positions: &[(Entity, Transform)],
+    intent: &mut Intent,
+) -> Result<String, String> {
+    match action {
+        NpcAction::WalkTo { target } => {
+            let Some(e) = find_entity_by_name(lookup, target) else {
+                return Err(format!("no entity named {}", target));
+            };
+            let Some((_, tf)) = target_positions.iter().find(|(x, _)| *x == e) else {
+                return Err(format!("entity {} has no position", target));
+            };
+            *intent = Intent::WalkTo { target: tf.translation, stop_within: 0.5 };
+            Ok(format!("walking to {}", target))
+        }
+        NpcAction::Grab { target } => {
+            let Some(e) = find_entity_by_name(lookup, target) else {
+                return Err(format!("no entity named {}", target));
+            };
+            *intent = Intent::Grab { target: e };
+            Ok(format!("grabbing {}", target))
+        }
+        NpcAction::Drop => {
+            *intent = Intent::Drop;
+            Ok("dropping held object".into())
+        }
+        NpcAction::Wait => {
+            *intent = Intent::Idle;
+            Ok("waiting".into())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -85,5 +125,54 @@ mod tests {
         assert!(variants.as_array().unwrap().iter().any(|v| v == "grab"));
         assert!(variants.as_array().unwrap().iter().any(|v| v == "drop"));
         assert!(variants.as_array().unwrap().iter().any(|v| v == "wait"));
+    }
+}
+
+#[cfg(test)]
+mod dispatch_tests {
+    use super::*;
+    use bevy::prelude::Entity;
+
+    #[test]
+    fn walk_to_unknown_target_returns_error() {
+        let mut intent = Intent::Idle;
+        let res = dispatch_action(
+            &NpcAction::WalkTo { target: "ghost".into() },
+            &[],
+            &[],
+            &mut intent,
+        );
+        assert!(res.is_err());
+        // Intent unchanged on failure.
+        assert!(matches!(intent, Intent::Idle));
+    }
+
+    #[test]
+    fn walk_to_known_target_sets_intent() {
+        let e = Entity::from_raw_u32(7).unwrap();
+        let tf = Transform::from_xyz(1.0, 0.0, 2.0);
+        let mut intent = Intent::Idle;
+        let res = dispatch_action(
+            &NpcAction::WalkTo { target: "target".into() },
+            &[(e, "target")],
+            &[(e, tf)],
+            &mut intent,
+        );
+        assert!(res.is_ok());
+        assert!(matches!(intent, Intent::WalkTo { .. }));
+    }
+
+    #[test]
+    fn drop_always_sets_drop_intent() {
+        let mut intent = Intent::Idle;
+        dispatch_action(&NpcAction::Drop, &[], &[], &mut intent).unwrap();
+        assert!(matches!(intent, Intent::Drop));
+    }
+
+    #[test]
+    fn wait_sets_idle() {
+        let mut intent = Intent::Drop;
+        dispatch_action(&NpcAction::Wait, &[], &[], &mut intent).unwrap();
+        assert!(matches!(intent, Intent::Idle));
     }
 }
