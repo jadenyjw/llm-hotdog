@@ -1,4 +1,5 @@
 pub mod actions;
+pub mod arm_fsm;
 pub mod brain;
 pub mod components;
 pub mod embodied_math;
