@@ -3,6 +3,7 @@ pub mod brain;
 pub mod components;
 pub mod embodied_math;
 pub mod ik;
+pub mod locomotion_fsm;
 pub mod motor;
 pub mod motor_fsm;
 pub mod perception;
