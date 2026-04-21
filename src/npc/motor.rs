@@ -9,9 +9,10 @@ const ARRIVAL_EPSILON: f32 = 0.15;
 const BRAKE_RADIUS: f32 = 1.0;
 /// Maximum planar distance at which a grab is allowed to proceed into Gripping.
 const REACH_RANGE: f32 = 0.9;
+/// Distance from hand (lower-arm midpoint) to target at which contact is declared.
+const GRAB_PROXIMITY: f32 = 0.25;
 
 pub fn motor_system(
-    rapier: ReadRapierContext,
     transforms: Query<&Transform>,
     mut chars: Query<(
         Entity,
@@ -27,8 +28,6 @@ pub fn motor_system(
     )>,
     mut commands: Commands,
 ) {
-    let Ok(ctx) = rapier.single() else { return; };
-
     for (_entity, ch, intent, mut state, tf, mut vel, mut arm_target, mut held, rig, mut events)
         in chars.iter_mut()
     {
@@ -60,8 +59,14 @@ pub fn motor_system(
                     te_tf.translation.z - tf.translation.z,
                 );
                 let in_reach = planar.length() < REACH_RANGE;
+                // Proximity check: the rapier narrow-phase contact_pair is flaky when the
+                // joint-chain arm oscillates around a small target. Treat hand-within-0.25m
+                // of the target as contact — more forgiving and deterministic.
                 let contact = if let Some(hand) = rig.right_lower_arm {
-                    ctx.contact_pair(hand, te).is_some()
+                    match transforms.get(hand) {
+                        Ok(hand_tf) => (hand_tf.translation - te_tf.translation).length() < GRAB_PROXIMITY,
+                        Err(_) => false,
+                    }
                 } else { false };
                 (in_reach, contact)
             } else { (false, false) }

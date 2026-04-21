@@ -21,7 +21,7 @@ pub fn transition(state: MotorState, input: &FsmInput) -> MotorState {
     match (state, input.intent) {
         (_, I::Drop) => S::Idle,
 
-        (S::Idle, I::WalkTo) => S::Walking,
+        (S::Idle, I::WalkTo) => if input.arrived { S::Idle } else { S::Walking },
         (S::Idle, I::Grab) => S::Reaching,
         (S::Idle, I::Idle) => S::Idle,
 

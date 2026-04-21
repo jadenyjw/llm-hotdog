@@ -39,8 +39,12 @@ pub fn spawn_character(
     let body_mat = materials.add(color);
     let arm_mat = materials.add(darken(color, 0.5));
 
-    let character_filter = Group::ALL & !CHARACTER_GROUP;
-    let character_groups = CollisionGroups::new(CHARACTER_GROUP, character_filter);
+    // Body collides with the world (scenery, ground) but not its own arm segments.
+    let body_groups = CollisionGroups::new(CHARACTER_GROUP, Group::ALL & !CHARACTER_GROUP);
+    // Arms are kinematic visualizations: they pass through scenery so they can reach
+    // over/around tables and walls. The IK motor drives their position, and grab
+    // contact is detected by hand-to-target distance, not rapier narrow-phase.
+    let arm_groups = CollisionGroups::new(CHARACTER_GROUP, Group::NONE);
 
     let body = commands
         .spawn((
@@ -52,7 +56,7 @@ pub fn spawn_character(
             LockedAxes::ROTATION_LOCKED,
             Velocity::default(),
             Damping { linear_damping: 1.0, angular_damping: 4.0 },
-            character_groups,
+            body_groups,
             Character {
                 name: name.to_string(),
                 max_speed: 2.5,
@@ -70,22 +74,22 @@ pub fn spawn_character(
     let left_upper = spawn_arm_segment(
         commands, arm_mesh.clone(), arm_mat.clone(),
         position + Vec3::new(-0.35, 0.225, 0.0),
-        ArmSide::Left, ArmSegment::Upper, body, character_groups,
+        ArmSide::Left, ArmSegment::Upper, body, arm_groups,
     );
     let left_lower = spawn_arm_segment(
         commands, arm_mesh.clone(), arm_mat.clone(),
         position + Vec3::new(-0.35, -0.125, 0.0),
-        ArmSide::Left, ArmSegment::Lower, body, character_groups,
+        ArmSide::Left, ArmSegment::Lower, body, arm_groups,
     );
     let right_upper = spawn_arm_segment(
         commands, arm_mesh.clone(), arm_mat.clone(),
         position + Vec3::new(0.35, 0.225, 0.0),
-        ArmSide::Right, ArmSegment::Upper, body, character_groups,
+        ArmSide::Right, ArmSegment::Upper, body, arm_groups,
     );
     let right_lower = spawn_arm_segment(
         commands, arm_mesh.clone(), arm_mat,
         position + Vec3::new(0.35, -0.125, 0.0),
-        ArmSide::Right, ArmSegment::Lower, body, character_groups,
+        ArmSide::Right, ArmSegment::Lower, body, arm_groups,
     );
 
     // Shoulders: spherical joints attaching upper arm to body.

@@ -92,7 +92,11 @@ pub fn brain_schedule_system(
         let provider_arc = provider.0.clone();
         let schema = npc_action_schema();
         let prompt_owned = prompt.clone();
-        let system_prompt = "You control an NPC in a physics sandbox. Choose one action per turn.".to_string();
+        let system_prompt = "You control an NPC in a physics sandbox. Choose ONE action per turn. \
+Only entities whose names end in '_block' can be grabbed. 'table' is a surface and \
+'red_mat' is a floor zone — you can walk_to them but not grab them. Your hand must be \
+near a block for grab to succeed; if the action buffer shows you just attempted a grab \
+that did not complete, try waiting or walking closer before grabbing again.".to_string();
         let preview = prompt_owned.clone();
 
         let task = IoTaskPool::get().spawn(async move {
@@ -169,7 +173,6 @@ pub fn brain_poll_system(
 
         match outcome.result {
             Ok(action) => {
-                eprintln!("[brain] llm returned: {:?}", action);
                 // Borrow-safe adaptation: pass slices of &str refs.
                 let name_slice: Vec<(Entity, &str)> =
                     name_pairs.iter().map(|(e, n)| (*e, n.as_str())).collect();
@@ -186,7 +189,6 @@ pub fn brain_poll_system(
                 }
             }
             Err(e) => {
-                eprintln!("[brain] llm error: {}", e);
                 let reason = format!("llm error: {}", e);
                 events.push(EventKind::ActionFailed(reason.clone()));
                 brain.last_action_summary = Some(reason);
