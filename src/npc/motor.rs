@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 
-use crate::npc::components::{ArmTarget, Character, GrabRig, HeldObject, Intent, MotorState};
+use crate::npc::components::{ArmTarget, Character, EventBuffer, EventKind, GrabRig, HeldObject, Intent, MotorState};
 use crate::npc::motor_fsm::{transition, FsmInput, FsmIntent};
 use crate::npc::steering::seek;
 
@@ -23,12 +23,15 @@ pub fn motor_system(
         &mut ArmTarget,
         &mut HeldObject,
         &GrabRig,
+        &mut EventBuffer,
     )>,
     mut commands: Commands,
 ) {
     let Ok(ctx) = rapier.single() else { return; };
 
-    for (_entity, ch, intent, mut state, tf, mut vel, mut arm_target, mut held, rig) in chars.iter_mut() {
+    for (_entity, ch, intent, mut state, tf, mut vel, mut arm_target, mut held, rig, mut events)
+        in chars.iter_mut()
+    {
         let fsm_intent = match intent {
             Intent::Idle => FsmIntent::Idle,
             Intent::WalkTo { .. } => FsmIntent::WalkTo,
@@ -65,13 +68,21 @@ pub fn motor_system(
         } else { (false, false) };
 
         let prev = *state;
-        let next = transition(*state, &FsmInput {
-            intent: fsm_intent,
-            arrived,
-            in_reach,
-            contact,
-        });
+        let next = transition(*state, &FsmInput { intent: fsm_intent, arrived, in_reach, contact });
         *state = next;
+
+        if prev != next {
+            events.push(EventKind::Observation(format!("state: {:?} -> {:?}", prev, next)));
+            if prev == MotorState::Walking && next == MotorState::Idle && arrived {
+                events.push(EventKind::ActionCompleted("arrived at target".into()));
+            }
+            if prev == MotorState::Reaching && next == MotorState::Gripping {
+                events.push(EventKind::ActionCompleted("grabbed target".into()));
+            }
+            if prev == MotorState::Holding && next == MotorState::Idle {
+                events.push(EventKind::ActionCompleted("dropped held object".into()));
+            }
+        }
 
         match *state {
             MotorState::Walking => {
@@ -92,12 +103,10 @@ pub fn motor_system(
                     if let Ok(te_tf) = transforms.get(te) {
                         arm_target.hand_target = Some(te_tf.translation);
                         if !in_reach {
-                            // Walk toward the target while "Reaching" until we're close enough.
                             let desired = seek(tf.translation, te_tf.translation, ch.max_speed, BRAKE_RADIUS);
                             vel.linvel.x = desired.x;
                             vel.linvel.z = desired.z;
                         } else {
-                            // Plant while the arm extends and contact settles.
                             vel.linvel.x *= 0.3;
                             vel.linvel.z *= 0.3;
                         }
