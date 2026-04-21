@@ -17,7 +17,7 @@ pub struct Cli {
     pub model: String,
 
     /// Seconds between per-NPC LLM ticks (staggered starting offset = index * 0.5s).
-    #[arg(long, default_value_t = 3.0)]
+    #[arg(long, default_value_t = 7.0)]
     pub think_interval_secs: f32,
 }
 
