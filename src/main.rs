@@ -3,7 +3,7 @@ use std::time::Duration;
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 use clap::Parser;
-use npc_sandbox::{cli::{AppConfig, Cli}, llm::ollama::OllamaProvider, npc, physics, scene, ui};
+use npc_sandbox::{cli::{AppConfig, Cli}, llm::ollama::OllamaProvider, npc, physics, scene, ui, vision};
 use npc_sandbox::npc::brain::{brain_poll_system, brain_schedule_system, default_stagger, init_provider};
 use npc_sandbox::npc::components::{Brain, Character, Goal};
 
@@ -43,11 +43,15 @@ fn main() {
         ))
         // PostStartup ensures spawn_alice's deferred Commands have flushed before we query
         // for Characters to attach Brain/Goal to.
-        .add_systems(PostStartup, attach_brain_if_autonomous)
+        .add_systems(PostStartup, (
+            attach_brain_if_autonomous,
+            vision::camera::spawn_fpv_camera,
+        ))
         .add_systems(Update, (
             ui::camera::orbit_camera_system,
             ui::keyboard_harness::arrow_keys_drive_character,
             npc::motor::pitch_apply_system,
+            vision::camera::fpv_camera_pitch_update_system,
             npc::motor::motor_system,
             npc::motor::rotate_held_apply_system,
             physics::arm_motor::arm_motor_system,
