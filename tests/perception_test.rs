@@ -101,3 +101,87 @@ fn ignores_y_axis() {
     let s2 = describe_relative_xz(Vec3::new(0.0, 5.0, 2.0));
     assert_eq!(s1, s2);
 }
+
+use npc_sandbox::npc::components::{EventBuffer, EventKind};
+use npc_sandbox::npc::perception::{build_prompt, NpcPerception};
+
+#[test]
+fn prompt_contains_identity_goal_and_entities() {
+    let events = EventBuffer::default();
+    let entities = vec![
+        EntitySnapshot {
+            name: "blue_block".into(),
+            position: Vec3::new(2.0, 0.0, 2.0),
+            velocity: Vec3::ZERO,
+            goal_tagged: false,
+        },
+    ];
+    let p = NpcPerception {
+        name: "Alice",
+        personality: "You are curious.",
+        goal: "explore the room",
+        position: Vec3::ZERO,
+        is_holding: None,
+        events: &events,
+        entities: &entities,
+    };
+    let s = build_prompt(&p);
+    assert!(s.contains("You are Alice"));
+    assert!(s.contains("curious"));
+    assert!(s.contains("explore the room"));
+    assert!(s.contains("blue_block"));
+    assert!(s.contains("hands are empty"));
+    assert!(s.contains("Recent events: (none)"));
+    assert!(s.contains("walk_to"));
+}
+
+#[test]
+fn prompt_reflects_held_object() {
+    let events = EventBuffer::default();
+    let p = NpcPerception {
+        name: "Alice",
+        personality: "",
+        goal: "",
+        position: Vec3::ZERO,
+        is_holding: Some("red_block"),
+        events: &events,
+        entities: &[],
+    };
+    let s = build_prompt(&p);
+    assert!(s.contains("holding red_block"));
+}
+
+#[test]
+fn prompt_lists_recent_events() {
+    let mut events = EventBuffer::default();
+    events.push(EventKind::ActionStarted("walking to blue_block".into()));
+    events.push(EventKind::ActionCompleted("arrived at blue_block".into()));
+    let p = NpcPerception {
+        name: "Alice",
+        personality: "",
+        goal: "",
+        position: Vec3::ZERO,
+        is_holding: None,
+        events: &events,
+        entities: &[],
+    };
+    let s = build_prompt(&p);
+    assert!(s.contains("walking to blue_block"));
+    assert!(s.contains("arrived at blue_block"));
+}
+
+#[test]
+fn deterministic_same_inputs_same_output() {
+    let events = EventBuffer::default();
+    let entities = vec![EntitySnapshot {
+        name: "block".into(),
+        position: Vec3::new(1.0, 0.0, 0.0),
+        velocity: Vec3::ZERO,
+        goal_tagged: false,
+    }];
+    let p = NpcPerception {
+        name: "Alice", personality: "", goal: "", position: Vec3::ZERO,
+        is_holding: None, events: &events, entities: &entities,
+    };
+    assert_eq!(build_prompt(&p), build_prompt(&p));
+}

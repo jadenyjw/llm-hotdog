@@ -1,4 +1,5 @@
 use bevy::math::Vec3;
+use crate::npc::components::{EventBuffer, EventKind};
 
 /// Max entities to include in a prompt. Design spec says ~12.
 pub const MAX_SALIENT: usize = 12;
@@ -81,4 +82,86 @@ pub fn describe_relative_xz(rel: Vec3) -> String {
         "right here"          => "right next to you".into(),
         _                     => format!("{} {}", dist_str, direction),
     }
+}
+
+/// Per-NPC inputs to the perception builder. Assembled from Bevy queries
+/// on the Bevy side; pure data so the builder stays testable.
+#[derive(Debug, Clone)]
+pub struct NpcPerception<'a> {
+    pub name: &'a str,
+    pub personality: &'a str,
+    pub goal: &'a str,
+    pub position: Vec3,
+    pub is_holding: Option<&'a str>,  // name of held entity, if any
+    pub events: &'a EventBuffer,
+    pub entities: &'a [EntitySnapshot],
+}
+
+/// Build the full prompt string. Deterministic: same inputs → same output.
+pub fn build_prompt(p: &NpcPerception) -> String {
+    let mut out = String::new();
+
+    // Identity
+    out.push_str(&format!("You are {}.\n", p.name));
+    if !p.personality.is_empty() {
+        out.push_str(&format!("{}\n", p.personality));
+    }
+    if !p.goal.is_empty() {
+        out.push_str(&format!("Your goal: {}\n", p.goal));
+    }
+    out.push('\n');
+
+    // Self state
+    out.push_str("You are standing. ");
+    match p.is_holding {
+        Some(name) => out.push_str(&format!("You are holding {}.\n", name)),
+        None => out.push_str("Your hands are empty.\n"),
+    }
+    out.push('\n');
+
+    // Salient entities
+    let salient = select_salient(p.position, p.entities);
+    if salient.is_empty() {
+        out.push_str("You see nothing notable around you.\n");
+    } else {
+        out.push_str("Around you:\n");
+        for e in &salient {
+            let rel = e.position - p.position;
+            out.push_str(&format!(
+                "- {} ({})\n",
+                e.name,
+                describe_relative_xz(rel),
+            ));
+        }
+    }
+    out.push('\n');
+
+    // Events
+    if p.events.events.is_empty() {
+        out.push_str("Recent events: (none)\n");
+    } else {
+        out.push_str("Recent events:\n");
+        for ev in p.events.events.iter() {
+            let tag = match ev {
+                EventKind::ActionStarted(_)   => "-",
+                EventKind::ActionCompleted(_) => "+",
+                EventKind::ActionFailed(_)    => "!",
+                EventKind::Observation(_)     => ".",
+            };
+            out.push_str(&format!("{} {}\n", tag, ev.as_text()));
+        }
+    }
+    out.push('\n');
+
+    // Instructions (the schema itself is passed separately to the LLM via format)
+    out.push_str(
+        "Respond with ONE action as JSON. Valid actions:\n\
+         - {\"action\":\"walk_to\",\"target\":\"<name>\"}\n\
+         - {\"action\":\"grab\",\"target\":\"<name>\"}\n\
+         - {\"action\":\"drop\"}\n\
+         - {\"action\":\"wait\"}\n\
+         Choose the action that best pursues your goal.",
+    );
+
+    out
 }
