@@ -47,12 +47,14 @@ fn main() {
         .add_systems(Update, (
             ui::camera::orbit_camera_system,
             ui::keyboard_harness::arrow_keys_drive_character,
+            npc::motor::pitch_apply_system,
             npc::motor::motor_system,
+            npc::motor::rotate_held_apply_system,
             physics::arm_motor::arm_motor_system,
             brain_schedule_system,
             brain_poll_system,
             ui::debug_overlay::update_overlay,
-        ))
+        ).chain())
         .run();
 }
 
