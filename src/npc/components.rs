@@ -26,16 +26,18 @@ pub enum ArmSide { Left, Right }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ArmSegment { Upper, Lower }
 
-#[derive(Component, Clone, Debug)]
+/// Low-level embodied intent. One at a time per character; dispatched from NpcAction.
+#[derive(Component, Clone, Debug, Default)]
 pub enum Intent {
+    #[default]
     Idle,
-    WalkTo { target: Vec3, stop_within: f32 },
-    Grab { target: Entity },
+    WalkForward { meters: f32 },
+    Turn { degrees: f32 },
+    Pitch { degrees: f32 },
+    Grab,
     Drop,
-}
-
-impl Default for Intent {
-    fn default() -> Self { Intent::Idle }
+    Place,
+    RotateHeld { degrees: f32 },
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]

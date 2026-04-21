@@ -1,89 +1,88 @@
-use bevy::prelude::{Entity, Transform};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::npc::components::Intent;
 
-/// Linear lookup over (entity, name) pairs. Case-sensitive, exact match.
-/// Returns the first match or None.
-///
-/// We accept a slice of pairs rather than a Query so this fn is testable
-/// outside Bevy; the Bevy-side wrapper builds the pair list from a query.
-pub fn find_entity_by_name(pairs: &[(Entity, &str)], name: &str) -> Option<Entity> {
-    pairs.iter().find(|(_, n)| *n == name).map(|(e, _)| *e)
-}
+const MAX_WALK_METERS: f32 = 3.0;
+const MAX_TURN_DEGREES: f32 = 180.0;
+const MAX_PITCH_DEGREES: f32 = 60.0;
+const MAX_ROTATE_HELD_DEGREES: f32 = 180.0;
 
-/// Action the LLM returns each tick. Serde tagging uses the "action" field
-/// with lowercase discriminants so the JSON shape matches the schema below.
+/// Action the LLM returns each tick. Serde-tagged on the `action` field with snake_case.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum NpcAction {
-    WalkTo { target: String },
-    Grab { target: String },
+    WalkForward { meters: f32 },
+    Turn { degrees: f32 },
+    Pitch { degrees: f32 },
+    Grab,
     Drop,
+    Place,
+    RotateHeld { degrees: f32 },
     Wait,
 }
 
 /// JSON schema used in Ollama's `format` field to constrain output.
-/// Returns one action object — discriminated union via `action` field.
 pub fn npc_action_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
             "action": {
                 "type": "string",
-                "enum": ["walk_to", "grab", "drop", "wait"]
+                "enum": ["walk_forward","turn","pitch","grab","drop","place","rotate_held","wait"]
             },
-            "target": { "type": "string" }
+            "meters":  {"type": "number"},
+            "degrees": {"type": "number"}
         },
         "required": ["action"],
         "allOf": [
-            {
-                "if":   { "properties": { "action": { "const": "walk_to" } } },
-                "then": { "required": ["action", "target"] }
-            },
-            {
-                "if":   { "properties": { "action": { "const": "grab" } } },
-                "then": { "required": ["action", "target"] }
-            }
+            {"if": {"properties": {"action": {"const": "walk_forward"}}}, "then": {"required": ["action","meters"]}},
+            {"if": {"properties": {"action": {"const": "turn"}}},         "then": {"required": ["action","degrees"]}},
+            {"if": {"properties": {"action": {"const": "pitch"}}},        "then": {"required": ["action","degrees"]}},
+            {"if": {"properties": {"action": {"const": "rotate_held"}}},  "then": {"required": ["action","degrees"]}}
         ]
     })
 }
 
-/// Translate a chosen NpcAction into an Intent mutation, given a name lookup.
-/// Returns Ok(textual summary) on success or Err(reason) on a resolution failure
-/// that should be surfaced to the LLM via EventBuffer.
-pub fn dispatch_action(
-    action: &NpcAction,
-    lookup: &[(Entity, &str)],
-    target_positions: &[(Entity, Transform)],
-    intent: &mut Intent,
-) -> Result<String, String> {
+/// Translate a chosen NpcAction into an Intent with out-of-range values clamped.
+/// Returns a short textual summary for the event buffer.
+pub fn dispatch_action(action: &NpcAction, intent: &mut Intent) -> String {
     match action {
-        NpcAction::WalkTo { target } => {
-            let Some(e) = find_entity_by_name(lookup, target) else {
-                return Err(format!("no entity named {}", target));
-            };
-            let Some((_, tf)) = target_positions.iter().find(|(x, _)| *x == e) else {
-                return Err(format!("entity {} has no position", target));
-            };
-            *intent = Intent::WalkTo { target: tf.translation, stop_within: 0.5 };
-            Ok(format!("walking to {}", target))
+        NpcAction::WalkForward { meters } => {
+            let m = meters.clamp(-MAX_WALK_METERS, MAX_WALK_METERS);
+            *intent = Intent::WalkForward { meters: m };
+            format!("walking forward {:.2}m", m)
         }
-        NpcAction::Grab { target } => {
-            let Some(e) = find_entity_by_name(lookup, target) else {
-                return Err(format!("no entity named {}", target));
-            };
-            *intent = Intent::Grab { target: e };
-            Ok(format!("grabbing {}", target))
+        NpcAction::Turn { degrees } => {
+            let d = degrees.clamp(-MAX_TURN_DEGREES, MAX_TURN_DEGREES);
+            *intent = Intent::Turn { degrees: d };
+            format!("turning {:.0}°", d)
+        }
+        NpcAction::Pitch { degrees } => {
+            let d = degrees.clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
+            *intent = Intent::Pitch { degrees: d };
+            format!("pitch {:.0}°", d)
+        }
+        NpcAction::Grab => {
+            *intent = Intent::Grab;
+            "grabbing".into()
         }
         NpcAction::Drop => {
             *intent = Intent::Drop;
-            Ok("dropping held object".into())
+            "dropping".into()
+        }
+        NpcAction::Place => {
+            *intent = Intent::Place;
+            "placing".into()
+        }
+        NpcAction::RotateHeld { degrees } => {
+            let d = degrees.clamp(-MAX_ROTATE_HELD_DEGREES, MAX_ROTATE_HELD_DEGREES);
+            *intent = Intent::RotateHeld { degrees: d };
+            format!("rotating held {:.0}°", d)
         }
         NpcAction::Wait => {
             *intent = Intent::Idle;
-            Ok("waiting".into())
+            "waiting".into()
         }
     }
 }
@@ -93,86 +92,77 @@ mod tests {
     use super::*;
 
     #[test]
-    fn action_roundtrip_walk_to() {
-        let a = NpcAction::WalkTo { target: "blue_block".into() };
+    fn roundtrip_walk_forward() {
+        let a = NpcAction::WalkForward { meters: 1.5 };
         let s = serde_json::to_string(&a).unwrap();
-        assert_eq!(s, r#"{"action":"walk_to","target":"blue_block"}"#);
-        let back: NpcAction = serde_json::from_str(&s).unwrap();
-        assert_eq!(a, back);
+        assert_eq!(s, r#"{"action":"walk_forward","meters":1.5}"#);
+        assert_eq!(serde_json::from_str::<NpcAction>(&s).unwrap(), a);
     }
 
     #[test]
-    fn action_roundtrip_drop() {
-        let a = NpcAction::Drop;
+    fn roundtrip_turn() {
+        let a = NpcAction::Turn { degrees: -45.0 };
         let s = serde_json::to_string(&a).unwrap();
-        assert_eq!(s, r#"{"action":"drop"}"#);
-        let back: NpcAction = serde_json::from_str(&s).unwrap();
-        assert_eq!(a, back);
+        assert_eq!(s, r#"{"action":"turn","degrees":-45.0}"#);
+        assert_eq!(serde_json::from_str::<NpcAction>(&s).unwrap(), a);
     }
 
     #[test]
-    fn action_roundtrip_wait() {
-        let a = NpcAction::Wait;
+    fn roundtrip_pitch() {
+        let a = NpcAction::Pitch { degrees: 15.0 };
         let s = serde_json::to_string(&a).unwrap();
-        assert_eq!(s, r#"{"action":"wait"}"#);
+        assert_eq!(serde_json::from_str::<NpcAction>(&s).unwrap(), a);
+        assert!(s.contains(r#""action":"pitch""#));
     }
 
     #[test]
-    fn schema_lists_all_actions() {
+    fn roundtrip_grab_drop_place_wait() {
+        for a in [NpcAction::Grab, NpcAction::Drop, NpcAction::Place, NpcAction::Wait] {
+            let s = serde_json::to_string(&a).unwrap();
+            let back: NpcAction = serde_json::from_str(&s).unwrap();
+            assert_eq!(a, back);
+        }
+    }
+
+    #[test]
+    fn roundtrip_rotate_held() {
+        let a = NpcAction::RotateHeld { degrees: 90.0 };
+        let s = serde_json::to_string(&a).unwrap();
+        assert_eq!(s, r#"{"action":"rotate_held","degrees":90.0}"#);
+        assert_eq!(serde_json::from_str::<NpcAction>(&s).unwrap(), a);
+    }
+
+    #[test]
+    fn schema_lists_all_eight_actions() {
         let schema = npc_action_schema();
         let variants = &schema["properties"]["action"]["enum"];
-        assert!(variants.as_array().unwrap().iter().any(|v| v == "walk_to"));
-        assert!(variants.as_array().unwrap().iter().any(|v| v == "grab"));
-        assert!(variants.as_array().unwrap().iter().any(|v| v == "drop"));
-        assert!(variants.as_array().unwrap().iter().any(|v| v == "wait"));
+        let names = ["walk_forward","turn","pitch","grab","drop","place","rotate_held","wait"];
+        for name in names {
+            assert!(variants.as_array().unwrap().iter().any(|v| v == name), "missing {}", name);
+        }
     }
-}
-
-#[cfg(test)]
-mod dispatch_tests {
-    use super::*;
-    use bevy::prelude::Entity;
 
     #[test]
-    fn walk_to_unknown_target_returns_error() {
+    fn dispatch_clamps_walk_forward() {
         let mut intent = Intent::Idle;
-        let res = dispatch_action(
-            &NpcAction::WalkTo { target: "ghost".into() },
-            &[],
-            &[],
-            &mut intent,
-        );
-        assert!(res.is_err());
-        // Intent unchanged on failure.
+        dispatch_action(&NpcAction::WalkForward { meters: 100.0 }, &mut intent);
+        match intent {
+            Intent::WalkForward { meters } => assert!((meters - 3.0).abs() < 1e-4),
+            _ => panic!("expected WalkForward"),
+        }
+    }
+
+    #[test]
+    fn dispatch_wait_sets_idle() {
+        let mut intent = Intent::Grab;
+        dispatch_action(&NpcAction::Wait, &mut intent);
         assert!(matches!(intent, Intent::Idle));
     }
 
     #[test]
-    fn walk_to_known_target_sets_intent() {
-        let e = Entity::from_raw_u32(7).unwrap();
-        let tf = Transform::from_xyz(1.0, 0.0, 2.0);
+    fn dispatch_grab_sets_grab_intent() {
         let mut intent = Intent::Idle;
-        let res = dispatch_action(
-            &NpcAction::WalkTo { target: "target".into() },
-            &[(e, "target")],
-            &[(e, tf)],
-            &mut intent,
-        );
-        assert!(res.is_ok());
-        assert!(matches!(intent, Intent::WalkTo { .. }));
-    }
-
-    #[test]
-    fn drop_always_sets_drop_intent() {
-        let mut intent = Intent::Idle;
-        dispatch_action(&NpcAction::Drop, &[], &[], &mut intent).unwrap();
-        assert!(matches!(intent, Intent::Drop));
-    }
-
-    #[test]
-    fn wait_sets_idle() {
-        let mut intent = Intent::Drop;
-        dispatch_action(&NpcAction::Wait, &[], &[], &mut intent).unwrap();
-        assert!(matches!(intent, Intent::Idle));
+        dispatch_action(&NpcAction::Grab, &mut intent);
+        assert!(matches!(intent, Intent::Grab));
     }
 }
