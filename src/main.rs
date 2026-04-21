@@ -26,6 +26,7 @@ fn main() {
         .insert_resource(config)
         .insert_resource(vision::capture::CaptureRequested::default())
         .insert_resource(vision::capture::CapturedFrame::default())
+        .insert_resource(ui::debug_overlay::OverlayExpanded::default())
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "NPC Sandbox".into(),
@@ -60,6 +61,7 @@ fn main() {
             physics::arm_motor::arm_motor_system,
             brain_schedule_system,
             brain_poll_system,
+            ui::debug_overlay::toggle_overlay_expansion_system,
             ui::debug_overlay::update_overlay,
         ).chain())
         .run();
