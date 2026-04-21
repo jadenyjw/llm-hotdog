@@ -39,9 +39,11 @@ fn main() {
             spawn_alice,
             scene::hand_authored::spawn_test_scene,
             init_provider,
-            attach_brain_if_autonomous,
             ui::debug_overlay::spawn_overlay,
         ))
+        // PostStartup ensures spawn_alice's deferred Commands have flushed before we query
+        // for Characters to attach Brain/Goal to.
+        .add_systems(PostStartup, attach_brain_if_autonomous)
         .add_systems(Update, (
             ui::camera::orbit_camera_system,
             ui::keyboard_harness::arrow_keys_drive_character,

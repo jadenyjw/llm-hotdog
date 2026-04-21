@@ -96,12 +96,31 @@ pub fn brain_schedule_system(
         let preview = prompt_owned.clone();
 
         let task = IoTaskPool::get().spawn(async move {
-            let result = provider_arc.chat(&system_prompt, &prompt_owned, &schema).await;
-            let action_result: Result<NpcAction, LlmError> = result.and_then(|v: Value| {
-                serde_json::from_value::<NpcAction>(v)
-                    .map_err(|e| LlmError::InvalidResponse(e.to_string()))
-            });
-            LlmCallOutcome { prompt_preview: preview, result: action_result }
+            // Bridge to tokio: reqwest's timeout uses tokio::time, which panics without a
+            // tokio runtime in scope. Bevy's IoTaskPool runs a non-tokio executor, so we
+            // dispatch to a dedicated thread that owns its own runtime and join on it.
+            std::thread::spawn(move || {
+                let rt = match tokio::runtime::Runtime::new() {
+                    Ok(rt) => rt,
+                    Err(e) => {
+                        return LlmCallOutcome {
+                            prompt_preview: preview,
+                            result: Err(LlmError::Other(format!("tokio rt init: {}", e))),
+                        };
+                    }
+                };
+                let result = rt.block_on(provider_arc.chat(&system_prompt, &prompt_owned, &schema));
+                let action_result: Result<NpcAction, LlmError> = result.and_then(|v: Value| {
+                    serde_json::from_value::<NpcAction>(v)
+                        .map_err(|e| LlmError::InvalidResponse(e.to_string()))
+                });
+                LlmCallOutcome { prompt_preview: preview, result: action_result }
+            })
+            .join()
+            .unwrap_or_else(|_| LlmCallOutcome {
+                prompt_preview: String::new(),
+                result: Err(LlmError::Other("tokio runtime thread panicked".into())),
+            })
         });
 
         commands.entity(entity).insert(PendingLlmCall(task));
@@ -150,6 +169,7 @@ pub fn brain_poll_system(
 
         match outcome.result {
             Ok(action) => {
+                eprintln!("[brain] llm returned: {:?}", action);
                 // Borrow-safe adaptation: pass slices of &str refs.
                 let name_slice: Vec<(Entity, &str)> =
                     name_pairs.iter().map(|(e, n)| (*e, n.as_str())).collect();
@@ -166,6 +186,7 @@ pub fn brain_poll_system(
                 }
             }
             Err(e) => {
+                eprintln!("[brain] llm error: {}", e);
                 let reason = format!("llm error: {}", e);
                 events.push(EventKind::ActionFailed(reason.clone()));
                 brain.last_action_summary = Some(reason);
