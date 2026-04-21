@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
-use npc_sandbox::ui;
+use npc_sandbox::{npc, physics, ui};
 
 fn main() {
     App::new()
@@ -13,7 +13,7 @@ fn main() {
             ..default()
         }))
         .add_plugins(RapierPhysicsPlugin::<NoUserData>::default())
-        .add_systems(Startup, (ui::camera::spawn_camera, spawn_world, spawn_test_cube))
+        .add_systems(Startup, (ui::camera::spawn_camera, spawn_world, spawn_alice))
         .add_systems(Update, ui::camera::orbit_camera_system)
         .run();
 }
@@ -41,16 +41,17 @@ fn spawn_world(
     ));
 }
 
-fn spawn_test_cube(
+fn spawn_alice(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    commands.spawn((
-        Mesh3d(meshes.add(Cuboid::new(0.5, 0.5, 0.5))),
-        MeshMaterial3d(materials.add(Color::srgb(0.8, 0.2, 0.2))),
-        Transform::from_xyz(0.0, 5.0, 0.0),
-        RigidBody::Dynamic,
-        Collider::cuboid(0.25, 0.25, 0.25),
-    ));
+    physics::character::spawn_character(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        "Alice",
+        Color::srgb(0.8, 0.4, 0.2),
+        Vec3::new(0.0, 1.0, 0.0),
+    );
 }
