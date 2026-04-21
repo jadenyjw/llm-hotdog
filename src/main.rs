@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+use bevy_rapier3d::prelude::*;
 
 mod ui;
 
@@ -12,7 +13,8 @@ fn main() {
             }),
             ..default()
         }))
-        .add_systems(Startup, (ui::camera::spawn_camera, spawn_world))
+        .add_plugins(RapierPhysicsPlugin::<NoUserData>::default())
+        .add_systems(Startup, (ui::camera::spawn_camera, spawn_world, spawn_test_cube))
         .add_systems(Update, ui::camera::orbit_camera_system)
         .run();
 }
@@ -26,6 +28,8 @@ fn spawn_world(
         Mesh3d(meshes.add(Plane3d::default().mesh().size(20.0, 20.0))),
         MeshMaterial3d(materials.add(Color::srgb(0.3, 0.5, 0.3))),
         Transform::from_xyz(0.0, 0.0, 0.0),
+        RigidBody::Fixed,
+        Collider::cuboid(10.0, 0.05, 10.0),
     ));
 
     commands.spawn((
@@ -35,5 +39,19 @@ fn spawn_world(
             ..default()
         },
         Transform::from_xyz(5.0, 10.0, 5.0).looking_at(Vec3::ZERO, Vec3::Y),
+    ));
+}
+
+fn spawn_test_cube(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    commands.spawn((
+        Mesh3d(meshes.add(Cuboid::new(0.5, 0.5, 0.5))),
+        MeshMaterial3d(materials.add(Color::srgb(0.8, 0.2, 0.2))),
+        Transform::from_xyz(0.0, 5.0, 0.0),
+        RigidBody::Dynamic,
+        Collider::cuboid(0.25, 0.25, 0.25),
     ));
 }
