@@ -24,6 +24,8 @@ fn main() {
 
     App::new()
         .insert_resource(config)
+        .insert_resource(vision::capture::CaptureRequested::default())
+        .insert_resource(vision::capture::CapturedFrame::default())
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "NPC Sandbox".into(),
@@ -52,6 +54,7 @@ fn main() {
             ui::keyboard_harness::arrow_keys_drive_character,
             npc::motor::pitch_apply_system,
             vision::camera::fpv_camera_pitch_update_system,
+            vision::capture::vision_capture_system,
             npc::motor::motor_system,
             npc::motor::rotate_held_apply_system,
             physics::arm_motor::arm_motor_system,
