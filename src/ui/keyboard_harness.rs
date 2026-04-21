@@ -1,24 +1,46 @@
-// Keyboard harness — mouse handlers removed in Phase 3. WASDQZEF embodied controls
-// land in Task 22. For now, only arrow keys drive velocity directly for quick checks.
-
 use bevy::prelude::*;
-use bevy_rapier3d::prelude::*;
 
-use crate::npc::components::Character;
+use crate::npc::components::{Character, Intent};
 
-pub fn arrow_keys_drive_character(
+/// Hold-to-move embodied manual controls.
+/// W/S: walk forward/backward (issued every frame while held, gated by Intent::Idle)
+/// A/D: turn left/right
+/// Q/Z: pitch up/down (one-shot per key press)
+/// E: grab, R: drop, F: place (one-shot)
+pub fn embodied_manual_controls(
     keys: Res<ButtonInput<KeyCode>>,
-    mut q: Query<(&Character, &mut Velocity)>,
+    mut q: Query<&mut Intent, With<Character>>,
 ) {
-    let mut dir = Vec3::ZERO;
-    if keys.pressed(KeyCode::ArrowUp) { dir.z -= 1.0; }
-    if keys.pressed(KeyCode::ArrowDown) { dir.z += 1.0; }
-    if keys.pressed(KeyCode::ArrowLeft) { dir.x -= 1.0; }
-    if keys.pressed(KeyCode::ArrowRight) { dir.x += 1.0; }
-    let dir = dir.normalize_or_zero();
+    let mut one_shot: Option<Intent> = None;
+    if keys.just_pressed(KeyCode::KeyQ) {
+        one_shot = Some(Intent::Pitch { degrees: 10.0 });
+    } else if keys.just_pressed(KeyCode::KeyZ) {
+        one_shot = Some(Intent::Pitch { degrees: -10.0 });
+    } else if keys.just_pressed(KeyCode::KeyE) {
+        one_shot = Some(Intent::Grab);
+    } else if keys.just_pressed(KeyCode::KeyR) {
+        one_shot = Some(Intent::Drop);
+    } else if keys.just_pressed(KeyCode::KeyF) {
+        one_shot = Some(Intent::Place);
+    }
 
-    for (ch, mut vel) in q.iter_mut() {
-        vel.linvel.x = dir.x * ch.max_speed;
-        vel.linvel.z = dir.z * ch.max_speed;
+    let mut continuous: Option<Intent> = None;
+    if keys.pressed(KeyCode::KeyW) {
+        continuous = Some(Intent::WalkForward { meters: 0.5 });
+    } else if keys.pressed(KeyCode::KeyS) {
+        continuous = Some(Intent::WalkForward { meters: -0.5 });
+    } else if keys.pressed(KeyCode::KeyA) {
+        continuous = Some(Intent::Turn { degrees: -15.0 });
+    } else if keys.pressed(KeyCode::KeyD) {
+        continuous = Some(Intent::Turn { degrees: 15.0 });
+    }
+
+    let to_emit = one_shot.or(continuous);
+    if let Some(intent) = to_emit {
+        for mut existing in q.iter_mut() {
+            if matches!(*existing, Intent::Idle) {
+                *existing = intent.clone();
+            }
+        }
     }
 }

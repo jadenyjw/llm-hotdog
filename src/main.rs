@@ -52,7 +52,7 @@ fn main() {
         ))
         .add_systems(Update, (
             ui::camera::orbit_camera_system,
-            ui::keyboard_harness::arrow_keys_drive_character,
+            ui::keyboard_harness::embodied_manual_controls,
             npc::motor::pitch_apply_system,
             vision::camera::fpv_camera_pitch_update_system,
             vision::capture::vision_capture_system,
