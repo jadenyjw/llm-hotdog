@@ -63,6 +63,7 @@ pub fn spawn_character(
             HeldObject::default(),
             ArmTarget::default(),
         ))
+        // EventBuffer inserted separately: Bevy's bundle tuple arity caps at 15 components.
         .insert(EventBuffer::default())
         .id();
 

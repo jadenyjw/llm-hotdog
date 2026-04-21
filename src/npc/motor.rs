@@ -72,15 +72,18 @@ pub fn motor_system(
         *state = next;
 
         if prev != next {
-            events.push(EventKind::Observation(format!("state: {:?} -> {:?}", prev, next)));
-            if prev == MotorState::Walking && next == MotorState::Idle && arrived {
-                events.push(EventKind::ActionCompleted("arrived at target".into()));
-            }
-            if prev == MotorState::Reaching && next == MotorState::Gripping {
-                events.push(EventKind::ActionCompleted("grabbed target".into()));
-            }
-            if prev == MotorState::Holding && next == MotorState::Idle {
-                events.push(EventKind::ActionCompleted("dropped held object".into()));
+            let completion = if prev == MotorState::Walking && next == MotorState::Idle && arrived {
+                Some("arrived at target")
+            } else if prev == MotorState::Reaching && next == MotorState::Gripping {
+                Some("grabbed target")
+            } else if prev == MotorState::Holding && next == MotorState::Idle {
+                Some("dropped held object")
+            } else {
+                None
+            };
+            match completion {
+                Some(msg) => events.push(EventKind::ActionCompleted(msg.into())),
+                None => events.push(EventKind::Observation(format!("state: {:?} -> {:?}", prev, next))),
             }
         }
 

@@ -28,7 +28,7 @@ pub fn update_overlay(
     let Ok(mut text) = labels.single_mut() else { return; };
     let mut lines: Vec<String> = Vec::new();
     for (name, brain, goal) in brains.iter() {
-        lines.push(format!("{}", name.0));
+        lines.push(name.0.clone());
         lines.push(format!("  goal: {}", goal.0));
         lines.push(format!("  last: {}", brain.last_action_summary.as_deref().unwrap_or("-")));
         if let Some(p) = &brain.last_prompt_preview {
