@@ -1,15 +1,23 @@
 use image::{codecs::jpeg::JpegEncoder, ColorType, ImageError};
 
-/// Draw a 9-pixel cross at the exact center of an RGBA buffer.
-/// Arm length 4 pixels each direction from center; pixel color set to (64,64,64).
-pub fn overlay_crosshair(pixels: &mut [u8], width: u32, height: u32) {
-    let cx = width / 2;
-    let cy = height / 2;
-    let arm = 4u32;
+/// Half-arm length (pixels each side of center). Total cross length = 2*ARM + 1.
+pub const CROSSHAIR_ARM_PX: u32 = 12;
+/// Cross-bar thickness in pixels.
+pub const CROSSHAIR_THICK_PX: u32 = 2;
 
-    let set = |pixels: &mut [u8], x: u32, y: u32| {
-        if x >= width || y >= height { return; }
-        let idx = ((y * width + x) * 4) as usize;
+/// Draw a thick cross at the exact center of an RGBA buffer. Size is controlled by
+/// `CROSSHAIR_ARM_PX` (half-arm length) and `CROSSHAIR_THICK_PX`; color is dark grey
+/// (64,64,64) so it's visible against both light and dark scene content.
+pub fn overlay_crosshair(pixels: &mut [u8], width: u32, height: u32) {
+    let cx = width as i32 / 2;
+    let cy = height as i32 / 2;
+    let arm = CROSSHAIR_ARM_PX as i32;
+    let thick = CROSSHAIR_THICK_PX as i32;
+    let thick_half = thick / 2;
+
+    let set = |pixels: &mut [u8], x: i32, y: i32| {
+        if x < 0 || y < 0 || x >= width as i32 || y >= height as i32 { return; }
+        let idx = ((y as u32 * width + x as u32) * 4) as usize;
         if idx + 3 < pixels.len() {
             pixels[idx] = 64;
             pixels[idx + 1] = 64;
@@ -18,13 +26,19 @@ pub fn overlay_crosshair(pixels: &mut [u8], width: u32, height: u32) {
         }
     };
 
-    for dx in -(arm as i32)..=(arm as i32) {
-        let x = (cx as i32 + dx).max(0) as u32;
-        set(pixels, x, cy);
+    // Horizontal bar: `thick` pixels tall, `2*arm + 1` pixels wide.
+    for dy in 0..thick {
+        let y = cy - thick_half + dy;
+        for dx in -arm..=arm {
+            set(pixels, cx + dx, y);
+        }
     }
-    for dy in -(arm as i32)..=(arm as i32) {
-        let y = (cy as i32 + dy).max(0) as u32;
-        set(pixels, cx, y);
+    // Vertical bar: `thick` pixels wide, `2*arm + 1` pixels tall.
+    for dx in 0..thick {
+        let x = cx - thick_half + dx;
+        for dy in -arm..=arm {
+            set(pixels, x, cy + dy);
+        }
     }
 }
 

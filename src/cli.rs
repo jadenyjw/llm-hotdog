@@ -19,6 +19,11 @@ pub struct Cli {
     /// Seconds between per-NPC LLM ticks (staggered starting offset = index * 0.5s).
     #[arg(long, default_value_t = 3.0)]
     pub think_interval_secs: f32,
+
+    /// Total timeout for a single Ollama /api/chat call, in seconds. Covers model load,
+    /// inference, and response body. Connect timeout is a separate fixed 3s.
+    #[arg(long, default_value_t = 120)]
+    pub llm_timeout_secs: u64,
 }
 
 #[derive(Resource, Clone, Debug)]
@@ -27,6 +32,7 @@ pub struct AppConfig {
     pub ollama_url: String,
     pub model: String,
     pub think_interval_secs: f32,
+    pub llm_timeout_secs: u64,
 }
 
 impl From<Cli> for AppConfig {
@@ -36,6 +42,7 @@ impl From<Cli> for AppConfig {
             ollama_url: cli.ollama_url,
             model: cli.model,
             think_interval_secs: cli.think_interval_secs,
+            llm_timeout_secs: cli.llm_timeout_secs,
         }
     }
 }

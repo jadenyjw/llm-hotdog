@@ -27,7 +27,11 @@ pub struct ProviderHandle(pub Arc<dyn LlmProvider>);
 
 pub fn init_provider(mut commands: Commands, config: Res<AppConfig>) {
     if !config.autonomous { return; }
-    let provider = OllamaProvider::new(config.ollama_url.clone(), config.model.clone());
+    let provider = OllamaProvider::new(
+        config.ollama_url.clone(),
+        config.model.clone(),
+        Duration::from_secs(config.llm_timeout_secs),
+    );
     commands.insert_resource(ProviderHandle(Arc::new(provider)));
 }
 

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::Duration;
 
-const TIMEOUT: Duration = Duration::from_secs(15);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub struct OllamaProvider {
     pub url: String,
@@ -14,9 +14,14 @@ pub struct OllamaProvider {
 }
 
 impl OllamaProvider {
-    pub fn new(url: impl Into<String>, model: impl Into<String>) -> Self {
+    pub fn new(
+        url: impl Into<String>,
+        model: impl Into<String>,
+        total_timeout: Duration,
+    ) -> Self {
         let client = reqwest::Client::builder()
-            .timeout(TIMEOUT)
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(total_timeout)
             .build()
             .expect("reqwest client");
         Self { url: url.into(), model: model.into(), client }

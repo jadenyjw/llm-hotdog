@@ -5,6 +5,7 @@ use bevy::render::render_resource::{
 };
 
 use crate::npc::components::{Character, HeadPitch};
+use crate::vision::encode::{CROSSHAIR_ARM_PX, CROSSHAIR_THICK_PX};
 
 /// Marker for Alice's first-person offscreen camera.
 #[derive(Component)]
@@ -73,12 +74,11 @@ pub fn spawn_fpv_camera(
 pub fn spawn_fpv_preview(mut commands: Commands, target: Option<Res<FpvTarget>>) {
     let Some(target) = target else { return; };
     const PREVIEW_SIZE: f32 = 200.0;
-    // The JPEG crosshair in `overlay_crosshair` is a 9×1 / 1×9 cross (arm = 4 px each
-    // side of center, thickness 1 px) on a 512×512 image. Scale proportionally to the
-    // preview so the on-screen reticle matches the LLM's view at 1:1.
+    // Scale the JPEG crosshair (CROSSHAIR_ARM_PX / CROSSHAIR_THICK_PX on a 512² image)
+    // to preview pixels. Thickness is floored at 1 px so sub-pixel widths still render.
     let scale = PREVIEW_SIZE / FPV_WIDTH as f32;
-    let arm_len = 9.0 * scale;   // ≈ 3.52 px at default sizes
-    let arm_thick = 1.0 * scale; // ≈ 0.39 px — sub-pixel; renders as thin as it can
+    let arm_len = (2.0 * CROSSHAIR_ARM_PX as f32 + 1.0) * scale;
+    let arm_thick = (CROSSHAIR_THICK_PX as f32 * scale).max(1.0);
     let cross_color = Color::srgb(0.25, 0.25, 0.25);
 
     commands

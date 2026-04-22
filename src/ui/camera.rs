@@ -56,16 +56,16 @@ pub fn orbit_camera_system(
     let pan_speed = 5.0 * time.delta_secs();
     let forward = Vec3::new(cam.yaw.sin(), 0.0, cam.yaw.cos()).normalize();
     let right = Vec3::new(forward.z, 0.0, -forward.x);
-    if keys.pressed(KeyCode::KeyW) {
+    if keys.pressed(KeyCode::ArrowUp) {
         cam.focus -= forward * pan_speed;
     }
-    if keys.pressed(KeyCode::KeyS) {
+    if keys.pressed(KeyCode::ArrowDown) {
         cam.focus += forward * pan_speed;
     }
-    if keys.pressed(KeyCode::KeyA) {
+    if keys.pressed(KeyCode::ArrowLeft) {
         cam.focus -= right * pan_speed;
     }
-    if keys.pressed(KeyCode::KeyD) {
+    if keys.pressed(KeyCode::ArrowRight) {
         cam.focus += right * pan_speed;
     }
 
