@@ -73,8 +73,12 @@ pub fn spawn_fpv_camera(
 pub fn spawn_fpv_preview(mut commands: Commands, target: Option<Res<FpvTarget>>) {
     let Some(target) = target else { return; };
     const PREVIEW_SIZE: f32 = 200.0;
-    const ARM_LEN: f32 = 20.0;
-    const ARM_THICK: f32 = 2.0;
+    // The JPEG crosshair in `overlay_crosshair` is a 9×1 / 1×9 cross (arm = 4 px each
+    // side of center, thickness 1 px) on a 512×512 image. Scale proportionally to the
+    // preview so the on-screen reticle matches the LLM's view at 1:1.
+    let scale = PREVIEW_SIZE / FPV_WIDTH as f32;
+    let arm_len = 9.0 * scale;   // ≈ 3.52 px at default sizes
+    let arm_thick = 1.0 * scale; // ≈ 0.39 px — sub-pixel; renders as thin as it can
     let cross_color = Color::srgb(0.25, 0.25, 0.25);
 
     commands
@@ -96,10 +100,10 @@ pub fn spawn_fpv_preview(mut commands: Commands, target: Option<Res<FpvTarget>>)
             p.spawn((
                 Node {
                     position_type: PositionType::Absolute,
-                    top: Val::Px((PREVIEW_SIZE - ARM_THICK) * 0.5),
-                    left: Val::Px((PREVIEW_SIZE - ARM_LEN) * 0.5),
-                    width: Val::Px(ARM_LEN),
-                    height: Val::Px(ARM_THICK),
+                    top: Val::Px((PREVIEW_SIZE - arm_thick) * 0.5),
+                    left: Val::Px((PREVIEW_SIZE - arm_len) * 0.5),
+                    width: Val::Px(arm_len),
+                    height: Val::Px(arm_thick),
                     ..default()
                 },
                 BackgroundColor(cross_color),
@@ -108,10 +112,10 @@ pub fn spawn_fpv_preview(mut commands: Commands, target: Option<Res<FpvTarget>>)
             p.spawn((
                 Node {
                     position_type: PositionType::Absolute,
-                    top: Val::Px((PREVIEW_SIZE - ARM_LEN) * 0.5),
-                    left: Val::Px((PREVIEW_SIZE - ARM_THICK) * 0.5),
-                    width: Val::Px(ARM_THICK),
-                    height: Val::Px(ARM_LEN),
+                    top: Val::Px((PREVIEW_SIZE - arm_len) * 0.5),
+                    left: Val::Px((PREVIEW_SIZE - arm_thick) * 0.5),
+                    width: Val::Px(arm_thick),
+                    height: Val::Px(arm_len),
                     ..default()
                 },
                 BackgroundColor(cross_color),
